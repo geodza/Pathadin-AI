@@ -9,7 +9,7 @@ import venv
 BASE = Path(__file__).resolve().parent
 def main():
     if sys.version_info < (3, 12):
-        raise SystemExit('Pathadin AI 5.0 requires Python 3.12 or newer for the bundled IHC dependencies. Install 64-bit Python 3.12 or 3.13, then start from a fresh extracted folder.')
+        raise SystemExit('Pathadin AI 5.1 requires Python 3.12 or newer for the bundled IHC dependencies. Install 64-bit Python 3.12 or 3.13, then start from a fresh extracted folder.')
     target = BASE/'.venv'
     python = target/('Scripts/python.exe' if os.name=='nt' else 'bin/python')
     if not python.exists(): venv.create(target,with_pip=True)

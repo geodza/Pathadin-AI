@@ -1,0 +1,71 @@
+id: endometrium_he_zeroshot
+version: "1.0.0"
+name: "Endometrium H&E — Zero-shot v1"
+organ: endometrium
+stain: "H&E"
+task: slide_classification
+unit: index_slide
+zero_shot: true
+class_mode: closed
+diagnostic_classes: [nonmalignant, AH_EIN, carcinoma]
+abstention: indeterminate
+technical_failure_is_diagnostic_label: false
+class_rules:
+  nonmalignant: "Proliferative, secretory or atrophic endometrium, polyps and hyperplasia without atypia, in the absence of AH/EIN or carcinoma."
+  AH_EIN: "Atypical hyperplasia or endometrial intraepithelial neoplasia without coexistent carcinoma on the submitted slide."
+  carcinoma: "Endometrial carcinoma. A specific histotype is not required."
+  priority: [carcinoma, AH_EIN, nonmalignant]
+  insufficient_morphology: indeterminate
+image_plan:
+  format: png_lossless
+  coverage: all_mask_intersecting
+  overlap_fraction: 0.10
+  edge_padding: white
+  grids:
+    detail: {native_px: [2048, 2048], resolution: native}
+    architecture: {physical_um: [2000, 2000], output_mpp: [1.0, 1.0]}
+  views:
+    detail_only: {grids: [detail], locator: false, overview: false}
+    architecture_only: {grids: [architecture], locator: true}
+    combined: {grids: [detail, architecture], locator: true, link: detail_center_in_architecture}
+pipeline:
+  stages: [image_batch, adjacent_aggregation, final_slide]
+  max_final_claims: 3
+  invalid_evidence_policy: retain_class_and_fail_support
+  no_majority_vote: true
+inference:
+  max_image_base64_bytes: 8388608
+  max_batch_base64_bytes: 12582912
+  transport_retries: 2
+  format_repair_passes: 1
+  temperature_if_supported: 0
+  reuse_answers_across_repeats: false
+  disable_provider_prompt_cache_if_supported: true
+  total_readings_for_repeatability: 3
+  min_interval_hours: 24
+review:
+  reference_reviewers: 2
+  evidence_reviewers: 2
+  independent_adjudicator: true
+  evidence_blind_to: [model_identity, reference_diagnosis, other_ratings]
+  rubric:
+    reference_resolves: ["yes", "no", "missing"]
+    finding_visible: ["yes", "no", "unassessable"]
+    relevant_to_diagnosis: ["yes", "no", "unassessable"]
+    major_unsupported_assertion: ["present", "absent", "unassessable"]
+    reason_for_uncertainty: free_text
+  report_rating: [pass, fail]
+analysis:
+  bootstrap_unit: case
+  bootstrap_strata: [source, reference_class]
+  bootstrap_draws: 5000
+  ci_percentiles: [2.5, 97.5]
+prompts:
+  image_batch: |-
+    You are evaluating H&E histology from the endometrium in a research setting. Use only the supplied images and metadata. No diagnosis, clinical report or ancillary stain is available. This request may contain only part of a slide. Describe the observed glandular architecture, cytological features, stromal relationships and relevant benign or reactive alternatives. Distinguish observations from interpretation. Do not assume that atypia or crowding establishes carcinoma. If the supplied material cannot support a diagnostic distinction, return indeterminate and state what is missing. Do not provide treatment advice or infer whole-case stage or molecular subtype.
+
+    For this batch, return a JSON object containing assessed_field_ids, observations, provisional_class, explanation, uncertainty, and evidence. provisional_class must be one of nonmalignant, AH_EIN, carcinoma, or indeterminate. Use only supplied field identifiers. Each evidence item must contain a claim and one or more field_ids. Do not create coordinates or refer to an unseen region. A field identifier identifies an image in this request, not an independently sampled patient. Keep observations specific to visible tissue; do not substitute a general textbook description for what is shown.
+  adjacent_aggregation: |-
+    Integrate the supplied child reports from the same slide. These reports are observations from different fields or report groups, not independent clinical cases. Preserve disagreement, inadequate material and competing interpretations. A repeated finding in overlapping fields is not additional independent evidence. Do not make a majority vote over field labels and do not invent new morphology. Retain the original field identifiers for every decisive claim. If evidence is insufficient to resolve a broad category, return indeterminate. Include the identifiers of all child reports considered.
+  final_slide: |-
+    Assign one of four labels to the submitted slide. Choose nonmalignant, AH_EIN, carcinoma, or indeterminate. Provide a concise explanation, a morphological label only if supportable, the main uncertainty, and no more than three decisive evidence claims with original field identifiers. Coexistent carcinoma takes precedence over AH/EIN. Nonatypical hyperplasia belongs to nonmalignant. A carcinoma label does not require a specific histotype when H&E cannot establish one. Do not force a histotype, grade, invasion depth, surgical stage or molecular class. Return the assessment of this submitted slide alone.

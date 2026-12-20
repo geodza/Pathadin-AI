@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Pathadin AI / Independent review</title>
+  <script defer src="/static/vendor/openseadragon.min.js"></script>
+  <script defer src="/static/he_reader.js"></script>
+  <style>
+    :root{font:15px/1.5 "Segoe UI",system-ui,sans-serif;--teal:#14584e;--ink:#193533;--line:#d5e1dc;--muted:#526d66;--paper:#f3f7f5}
+    *{box-sizing:border-box}
+    [hidden]{display:none!important}
+    body{margin:0;color:var(--ink);background:var(--paper)}
+    header,.toolbar,.row,.tabs,.footer,.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+    header{background:white;border-bottom:1px solid var(--line);padding:11px 22px}
+    header h1{font-size:16px;font-weight:550;margin:0 auto 0 0}
+    header strong{font-size:21px;letter-spacing:-.7px;color:var(--teal)}
+    header span{color:#8aa39b;margin:0 .45rem}
+    .pill{color:var(--teal);font-weight:600;background:#e6f3ed;padding:4px 10px;border-radius:20px;font-size:12px}
+    #synthetic,.caution{color:#7d4515;background:#fff2d6}
+    .toolbar{padding:10px 22px;background:#fff;border-bottom:1px solid var(--line)}
+    .toolbar label{font-size:13px;font-weight:600}
+    .toolbar select{width:auto;min-width:135px;max-width:100%}
+    button,select,input,textarea{font:inherit;color:var(--ink);border:1px solid #becfc8;border-radius:6px;padding:8px 11px;background:white;font-size:14px}
+    input,textarea,select{width:100%;min-width:0}
+    textarea{resize:vertical;min-height:70px}
+    button{cursor:pointer;color:var(--teal);min-height:36px;font-weight:600;line-height:1.35}
+    button:enabled:hover{border-color:var(--teal);background:#edf6f2}
+    button:disabled{opacity:.55;cursor:not-allowed}
+    button[aria-pressed=true],button.primary{color:white;background:var(--teal);border-color:var(--teal)}
+    button[aria-pressed=true]:enabled:hover,button.primary:enabled:hover{color:white;background:#0d463e}
+    button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #339a85;outline-offset:3px}
+    .note,small,.minor{font-size:13px;line-height:1.48;color:var(--muted)}
+    .minor{margin-left:auto}
+    #message{margin:12px 22px 0;padding:12px 16px;background:#e0efea;border-radius:8px;overflow-wrap:anywhere}
+    #message.error{background:#ffede7;color:#853710}
+    #blank{max-width:600px;margin:10vh auto;background:white;border-radius:12px;border:1px solid var(--line);padding:24px}
+    .work{display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,31vw,510px);align-items:start;gap:18px;padding:16px 21px}
+    article{position:sticky;top:10px;min-width:0}
+    h2,h3,p{margin:0;overflow-wrap:anywhere}
+    h2{font-size:20px;letter-spacing:-.35px;line-height:1.3}
+    h3{font-size:16px;line-height:1.4;margin:0 0 6px}
+    p+p{margin-top:7px}
+    .tools{gap:6px;margin:0 0 10px}
+    .tools h2{margin-right:auto}
+    #viewer{height:clamp(320px,calc(100vh - 260px),1250px);background:#e5ece9;border-radius:9px;overflow:hidden;border:1px solid #cddcd6;display:grid;align-items:stretch}
+    #missing{place-self:center;max-width:360px;padding:20px;text-align:center;overflow-wrap:anywhere}
+    #image{width:100%;height:100%;min-width:0;min-height:0}
+    #fieldset{padding:8px 0;max-height:140px;overflow:auto;align-items:stretch}
+    #fieldset button{max-width:100%;font-size:12px;overflow-wrap:anywhere}
+    #image-status{margin:9px 0;overflow-wrap:anywhere}
+    #form{padding:18px 19px;border:1px solid var(--line);border-radius:11px;background:white;min-width:0;overflow-wrap:anywhere}
+    #form>section+section, .footer{border-top:1px solid var(--line);margin-top:17px;padding-top:16px}
+    .subtle{padding:11px 13px;background:#edf5f2;border-radius:6px;margin-bottom:12px}
+    .subtle p{white-space:pre-line}
+    #instructions{font-size:13px;color:var(--muted);white-space:pre-wrap;margin:8px 0}
+    legend{font-weight:650;font-size:14px;padding:0}
+    fieldset{margin:0;padding:0;min-width:0;border:none}
+    .claim{padding:13px;margin-top:12px;border:1px solid var(--line);border-radius:7px}
+    .claim.active{border-color:#5d9083;background:#f8fcfa}
+    .claim button{font-size:13px;margin-bottom:8px}
+    .claim p{white-space:pre-wrap}
+    .caution{font-size:13px;margin:9px 0;padding:9px 10px;border-radius:5px}
+    label.stack{display:block;font-weight:600;font-size:13px;line-height:1.45;margin:11px 0 0}
+    .stack select,.stack textarea,.stack input{display:block;font-weight:400;margin-top:4px}
+    .choices{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin-top:8px}
+    .choices label{display:flex;align-items:baseline;gap:9px;font-size:14px;border:1px solid var(--line);border-radius:6px;padding:9px 11px;cursor:pointer;flex:1}
+    .choices label:has(input:checked){border-color:var(--teal);background:#e9f5ef}
+    .choices input{margin:0;width:15px;flex-shrink:0;accent-color:var(--teal)}
+    .choices small{display:block;margin:4px 0}
+    .choices.vertical{display:grid;grid-template-columns:1fr}
+    .footer button{width:100%;padding:11px}
+    .footer p{font-size:12px;color:var(--muted)}
+    dialog{border:1px solid var(--line);width:min(440px,93vw);border-radius:12px;padding:23px;color:var(--ink)}
+    dialog::backdrop{background:#15302b75}
+    dialog p{margin:13px 0}dialog .row{justify-content:end}
+    @media(max-width:900px){
+      .work{display:block;padding:12px}
+      header,.toolbar{padding:11px 12px}
+      .minor{margin-left:0}
+      article{position:static;margin-bottom:16px}
+      #viewer{height:52vh}
+      #form{padding:16px}
+      #blank{margin:8vh 12px}
+      .claim button{position:relative}
+      #message{margin:10px 12px}
+    }
+    @media(max-width:520px){header h1{font-size:14px}header strong{font-size:18px}.tools h2{width:100%}.toolbar select{max-width:63vw}}
+  </style>
+</head>
+<body>
+  <header>
+    <svg aria-hidden="true" width="30" height="30" viewBox="0 0 30 30"><rect width="30" height="30" rx="8" fill="#14584e"/><g transform="rotate(-32 15 15)"><rect x="5" y="10" width="20" height="10" rx="2" fill="#f2faf6"/><path d="M10 10v10" stroke="#14584e"/><circle cx="17" cy="15" r="3" fill="#d488a2"/></g></svg>
+    <h1><strong>Pathadin AI</strong><span>/</span>Independent review</h1>
+    <div id="synthetic" class="pill" hidden>Synthetic test data</div>
+    <div id="role" class="pill">Blinded workspace</div>
+  </header>
+  <div class="toolbar">
+    <label for="code">Assignment</label><select id="code" disabled></select>
+    <span id="remaining" class="note" role="status"></span>
+    <button id="refresh" type="button">Refresh list</button>
+    <span class="minor">Research use only · Keep this reader link private</span>
+  </div>
+  <div id="message" hidden role="status" aria-live="polite" tabindex="-1"></div>
+  <section id="blank"><h2 id="blank-title">Loading assignments…</h2><p class="note" id="blank-note"></p></section>
+  <main class="work" id="workspace" hidden>
+    <article aria-label="Image review">
+      <div class="tools">
+        <h2 id="view-title">Slide</h2>
+        <button id="minus" type="button" aria-label="Zoom out">−</button>
+        <button id="plus" type="button" aria-label="Zoom in">+</button>
+        <button id="fit" type="button">Fit</button>
+        <button id="pixels" type="button" title="Show one source pixel per display pixel">1:1</button>
+      </div>
+      <div id="viewer">
+        <div id="image" aria-label="Slide or cited image. Scroll to zoom and drag to pan."></div>
+        <p id="missing" hidden></p>
+      </div>
+      <div id="fieldset" class="row" role="group" aria-label="Original field identifiers"></div>
+      <p class="note" id="image-status" aria-live="polite"></p>
+    </article>
+    <form id="form" autocomplete="off">
+      <section>
+        <h2 id="task-title">Review</h2>
+        <p id="instructions"></p>
+        <div id="information"></div>
+      </section>
+      <section id="claim-list" hidden aria-label="Evidence rubric"></section>
+      <section>
+        <div id="decision"></div>
+        <label class="stack" for="comment">Report comment (optional)<textarea id="comment" maxlength="3000" rows="2" placeholder="Omit identifiers."></textarea></label>
+      </section>
+      <div class="footer">
+        <p>Check all entries before locking. Submitted reviews cannot be edited.</p>
+        <button id="submit" class="primary" type="submit">Review and lock</button>
+      </div>
+    </form>
+  </main>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Lock this review?</h2>
+    <p id="confirm-label"></p>
+    <p class="note">This records your independent assessment and opens the next assignment.</p>
+    <div class="row">
+      <button id="back" type="button" autofocus>Back to review</button>
+      <button id="lock" type="button" class="primary">Lock review</button>
+    </div>
+  </dialog>
+</body>
+</html>

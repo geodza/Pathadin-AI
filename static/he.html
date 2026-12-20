@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="pathadinai-token" content="__SESSION_TOKEN__"><title>Pathadin AI · H&amp;E protocols</title>
+<link rel="stylesheet" href="/static/he.css">
+<script defer src="/static/vendor/openseadragon.min.js"></script>
+<script defer src="/static/he_editor.js"></script>
+<script defer src="/static/he_enrol.js"></script>
+<script defer src="/static/he_preview.js"></script>
+<script defer src="/static/he_report.js"></script>
+<script defer src="/static/he.js"></script></head>
+<body>
+<header class="he-top"><a class="brand" href="/" target="_blank" rel="noopener"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#14584e"/><g transform="rotate(-32 15 15)"><rect x="5" y="10" width="20" height="10" rx="2" fill="#f2faf6"/><path d="M10 10v10" stroke="#14584e"/><circle cx="17" cy="15" r="3" fill="#d488a2"/></g></svg>Pathadin <span>AI</span></a>
+<span class="section-title">H&amp;E protocols</span><div class="spacer"></div><a href="/" target="_blank" rel="noopener">Slide viewer ↗</a><a href="/static/he-guide.html" target="_blank" rel="noopener">Guide ↗</a><span class="pill">Research only</span></header>
+<div id="layout">
+<aside class="library">
+<div class="between"><strong>Protocol library</strong><button id="create" class="link">＋ Create</button></div>
+<div id="profiles"></div><button id="import" class="secondary full">Import JSON or YAML</button><input type="file" id="importFile" accept=".json,.yaml,.yml" hidden>
+<div class="between study-title"><strong>Studies</strong><button class="link" id="refreshAll">Refresh</button></div>
+<div id="studies"></div>
+<div class="disclaimer">Version 5.1.0<br>Local drafts and previews do not send images to model providers.</div>
+</aside>
+<main>
+<div id="notice" role="status" hidden></div>
+<section id="editor" hidden>
+<div class="between"><div><div class="kicker" id="modeTitle">Protocol editor</div><h1 id="protocolName">Protocol</h1></div>
+<div class="row"><button id="duplicate">Duplicate</button><button id="edit">Edit</button><button id="validate">Validate</button>
+<select aria-label="Export format" id="exportKind"><option value="json">JSON</option><option value="yaml">YAML</option></select><button id="downloadProtocol">Export</button>
+<button id="freeze" class="primary">Freeze version</button><button id="newStudy" class="primary" hidden>New study →</button></div></div>
+<p class="hint" id="snapshot"></p><nav class="tabs" id="editorTabs" aria-label="Protocol settings"></nav>
+<div id="fields"></div><div id="validation" hidden class="panel"></div>
+</section>
+<section id="setup" hidden><div class="kicker">Study design</div><div class="between"><h1 id="setupName">New study</h1><button id="cancelSetup">Back to protocol</button></div><div id="enrol"></div></section>
+<section id="desk" hidden>
+<div class="between"><div><div class="kicker" id="studyType"></div><h1 id="studyName"></h1></div>
+<div class="row"><button id="studyRefresh">Refresh</button><button id="showProfile">View protocol</button></div></div>
+<div id="studyFlags" class="hint"></div><div class="stats" id="studyStats"></div>
+<nav id="studyTabs" class="tabs" aria-label="Study sections"></nav><div id="deskBody"></div></section>
+</main></div>
+<dialog id="sendDialog"><form method="dialog"><h2>Authorise remote analysis</h2><p id="sendSummary"></p>
+<p>The study will send the reviewed images and protocol context to the selected providers. A running queue can send later readings when they become due. Provider charges may apply.</p>
+<label class="check"><input id="sendCheck" type="checkbox">I have reviewed the image batches and have permission to send these images. I approve this study’s call limit and schedule.</label>
+<div class="row"><button value="cancel">Cancel</button><button value="confirm" class="primary" id="sendConfirm" disabled>Start authorised study</button></div></form></dialog>
+</body></html>

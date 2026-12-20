@@ -1,2 +1,2 @@
 @echo off
-start "" "%~dp0static\local-guide.html"
+start "" "%~dp0static\he-guide.html"

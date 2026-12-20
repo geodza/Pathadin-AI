@@ -254,3 +254,57 @@ action('repairbatches',async()=>{if(!job?.manifest)throw Error('Load the saved r
 function setActivity(key,message){if(message)activities.set(key,message);else activities.delete(key);$('activity').hidden=!activities.size;$('activity').textContent=[...activities.values()].join(' · ');}
 function attachModelPicker(box){let picker=box.querySelector('.account-picker');if(!picker){picker=document.createElement('select');picker.className='account-picker';picker.setAttribute('aria-label','Choose account model');box.querySelector('.model-id').before(picker);picker.onchange=()=>{if(picker.value)box.querySelector('.model-id').value=picker.value;};box.querySelector('select').addEventListener('change',()=>attachModelPicker(box));}picker.hidden=box.querySelector('select').value!=='openai';picker.replaceChildren(new Option(accountIds.length?'Choose account model…':'Refresh model list to choose…',''),...accountIds.map(id=>new Option(id,id)));}
 action('cacheinspect',async()=>{const data=await api('/api/cache');$('cachenote').textContent=data.note;$('cachelist').replaceChildren();for(const r of data.runs){const row=el('div',undefined,'cache-row');const button=el('button',`Clear ${(r.bytes/1e6).toFixed(1)} MB`);row.append(el('p',`${r.organ} · ${r.status} · ${r.id.slice(0,8)} · ${r.files} images`),button);button.onclick=async()=>{if(!confirm(`Remove ${r.files} cached images (${(r.bytes/1e6).toFixed(1)} MB) from run ${r.id.slice(0,8)}? Reports stay available. Resuming and tile export will require a new preparation.`))return;button.disabled=true;try{await api('/api/cache/clear',{run_id:r.id,snapshot:r.snapshot});row.remove();if(job?.id===r.id){job.cache_cleared=true;renderJob();}notice('Image cache cleared; reports preserved.');}catch(e){notice(e.message);button.disabled=false;}};$('cachelist').append(row);}if(!data.runs.length)$('cachelist').textContent='No removable image caches.';});
+
+
+// The profile launcher never changes legacy Open/Uterine settings or schedules an analysis.
+document.addEventListener('DOMContentLoaded',()=>{
+  const choice=$('heProtocolChoice'),launch=$('heProtocolOpen'),hint=$('heProtocolNote');
+  const sid=new URLSearchParams(location.search).get('he_slide');
+  let loading=false;
+  function explain(){
+    launch.textContent=choice.value?'Open selected profile ↗':'Open Protocols ↗';
+    hint.textContent=choice.value?'Use this button for the protocol run. Controls below still apply to legacy analysis.':
+      'Open and Uterine analyses run here. Research profiles run in the Protocols workspace.';
+  }
+  async function catalog(){
+    if(loading||workflowMode!=='he')return;
+    loading=true;
+    try{
+      const response=await fetch('/api/he/catalog',{headers:{'x-pathadinai-token':token},cache:'no-store'});
+      if(!response.ok)throw Error('Profile library unavailable.');
+      const {templates,frozen}=await response.json();
+      const last=choice.value;
+      choice.replaceChildren(new Option('Legacy • Open / Uterine',''));
+      for(const p of templates)choice.add(new Option('Template · '+p.name,p.id));
+      for(const item of frozen)choice.add(new Option('Frozen · '+item.protocol.name+' · '+item.protocol.version,item.hash));
+      if([...choice.options].some(o=>o.value===last))choice.value=last;
+      explain();
+    }catch{
+      hint.textContent='Profile list unavailable. Open Protocols to retry or continue with legacy settings.';
+    }finally{loading=false;}
+  }
+  choice.onchange=explain;
+  launch.onclick=()=>{
+    if(workflowMode!=='he')return;
+    if(maskDirty||maskLoading){notice('Finish saving the reviewed mask before opening Protocols.');return;}
+    const url=new URL('/protocols',location.href);
+    if(slide?.id)url.searchParams.set('slide',slide.id);
+    if(choice.value)url.searchParams.set('profile',choice.value);
+    window.open(url.href,'_blank','noopener');
+  };
+  $('hejump').addEventListener('click',()=>setTimeout(catalog,0));
+  window.addEventListener('focus',catalog);
+  catalog();
+  if(!sid)return;
+  // A registered slide can be opened from Protocols for local mask review.
+  (async()=>{
+    if(!/^[a-f0-9]{32}$/.test(sid))throw Error('Invalid registered slide ID.');
+    if(workflowMode!=='he')await setWorkflow('he');
+    const info=await api('/api/slides/'+sid);
+    if(info.id!==sid||workflowMode!=='he'||slide||activities.has('open')||activities.has('browse'))return;
+    activateSlide(info);
+    const panel=document.querySelector('.mask-panel');
+    panel.open=true;panel.scrollIntoView({block:'nearest'});
+    notice('Review the tissue boundary and save the mask. Then return to your study in Protocols.');
+  })().catch(err=>notice(err.message));
+});

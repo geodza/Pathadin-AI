@@ -35,3 +35,4 @@ python-multipart==0.0.37
 flatbuffers==26.12.11
 protobuf==7.37.1
 ml_dtypes==0.7.0
+PyYAML==6.0.3

@@ -1,0 +1,797 @@
+{
+  "$defs": {
+    "Analysis": {
+      "additionalProperties": false,
+      "properties": {
+        "bootstrap_unit": {
+          "const": "case",
+          "default": "case",
+          "title": "Bootstrap Unit",
+          "type": "string"
+        },
+        "bootstrap_strata": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Bootstrap Strata",
+          "type": "array"
+        },
+        "bootstrap_draws": {
+          "default": 5000,
+          "maximum": 20000,
+          "minimum": 1,
+          "title": "Bootstrap Draws",
+          "type": "integer"
+        },
+        "ci_percentiles": {
+          "default": [
+            2.5,
+            97.5
+          ],
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Ci Percentiles",
+          "type": "array"
+        },
+        "exports": {
+          "items": {
+            "enum": [
+              "csv",
+              "json",
+              "svg"
+            ],
+            "type": "string"
+          },
+          "title": "Exports",
+          "type": "array"
+        },
+        "metrics": {
+          "items": {
+            "enum": [
+              "diagnosis",
+              "evidence",
+              "paired",
+              "repeatability",
+              "agreement"
+            ],
+            "type": "string"
+          },
+          "title": "Metrics",
+          "type": "array"
+        }
+      },
+      "required": [
+        "bootstrap_strata"
+      ],
+      "title": "Analysis",
+      "type": "object"
+    },
+    "ClassDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "criteria": {
+          "default": "",
+          "maxLength": 1500,
+          "title": "Criteria",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ClassDetail",
+      "type": "object"
+    },
+    "Grid": {
+      "additionalProperties": false,
+      "properties": {
+        "native_px": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "maximum": 8192,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "maximum": 8192,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Native Px"
+        },
+        "resolution": {
+          "anyOf": [
+            {
+              "const": "native",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resolution"
+        },
+        "physical_um": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Physical Um"
+        },
+        "output_mpp": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "maximum": 100,
+                  "minimum": 0.001,
+                  "type": "number"
+                },
+                {
+                  "maximum": 100,
+                  "minimum": 0.001,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Output Mpp"
+        },
+        "overlap_fraction": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 0.9,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Overlap Fraction"
+        }
+      },
+      "title": "Grid",
+      "type": "object"
+    },
+    "Imaging": {
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "const": "png_lossless",
+          "default": "png_lossless",
+          "title": "Format",
+          "type": "string"
+        },
+        "coverage": {
+          "const": "all_mask_intersecting",
+          "default": "all_mask_intersecting",
+          "title": "Coverage",
+          "type": "string"
+        },
+        "overlap_fraction": {
+          "default": 0.1,
+          "exclusiveMaximum": 0.9,
+          "minimum": 0,
+          "title": "Overlap Fraction",
+          "type": "number"
+        },
+        "edge_padding": {
+          "default": "white",
+          "enum": [
+            "white",
+            "clip"
+          ],
+          "title": "Edge Padding",
+          "type": "string"
+        },
+        "locator_edge": {
+          "default": 1024,
+          "maximum": 4096,
+          "minimum": 64,
+          "title": "Locator Edge",
+          "type": "integer"
+        },
+        "grids": {
+          "maxProperties": 8,
+          "minProperties": 1,
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_-]{0,62}$": {
+              "$ref": "#/$defs/Grid"
+            }
+          },
+          "title": "Grids",
+          "type": "object"
+        },
+        "views": {
+          "maxProperties": 12,
+          "minProperties": 1,
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9_-]{0,62}$": {
+              "$ref": "#/$defs/View"
+            }
+          },
+          "title": "Views",
+          "type": "object"
+        }
+      },
+      "required": [
+        "grids",
+        "views"
+      ],
+      "title": "Imaging",
+      "type": "object"
+    },
+    "Inference": {
+      "additionalProperties": false,
+      "properties": {
+        "max_image_base64_bytes": {
+          "default": 8388608,
+          "maximum": 67108864,
+          "minimum": 1,
+          "title": "Max Image Base64 Bytes",
+          "type": "integer"
+        },
+        "max_batch_base64_bytes": {
+          "default": 12582912,
+          "maximum": 100663296,
+          "minimum": 1,
+          "title": "Max Batch Base64 Bytes",
+          "type": "integer"
+        },
+        "max_request_bytes": {
+          "default": 20000000,
+          "maximum": 125829120,
+          "minimum": 256,
+          "title": "Max Request Bytes",
+          "type": "integer"
+        },
+        "max_batch_fields": {
+          "default": 6,
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Max Batch Fields",
+          "type": "integer"
+        },
+        "max_tokens": {
+          "default": 4096,
+          "maximum": 65536,
+          "minimum": 256,
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "aggregation_size": {
+          "default": 6,
+          "maximum": 32,
+          "minimum": 2,
+          "title": "Aggregation Size",
+          "type": "integer"
+        },
+        "transport_retries": {
+          "default": 2,
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Transport Retries",
+          "type": "integer"
+        },
+        "format_repair_passes": {
+          "default": 1,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Format Repair Passes",
+          "type": "integer"
+        },
+        "temperature_if_supported": {
+          "default": 0,
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Temperature If Supported",
+          "type": "number"
+        },
+        "reuse_answers_across_repeats": {
+          "const": false,
+          "default": false,
+          "title": "Reuse Answers Across Repeats",
+          "type": "boolean"
+        },
+        "disable_provider_prompt_cache_if_supported": {
+          "default": true,
+          "title": "Disable Provider Prompt Cache If Supported",
+          "type": "boolean"
+        },
+        "total_readings_for_repeatability": {
+          "default": 3,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Total Readings For Repeatability",
+          "type": "integer"
+        },
+        "min_interval_hours": {
+          "default": 24,
+          "maximum": 8760,
+          "minimum": 24,
+          "title": "Min Interval Hours",
+          "type": "number"
+        },
+        "default_max_calls": {
+          "default": 1000,
+          "maximum": 10000000,
+          "minimum": 1,
+          "title": "Default Max Calls",
+          "type": "integer"
+        }
+      },
+      "title": "Inference",
+      "type": "object"
+    },
+    "ModelSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,62}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "provider": {
+          "enum": [
+            "openai",
+            "anthropic",
+            "gemini"
+          ],
+          "title": "Provider",
+          "type": "string"
+        },
+        "model": {
+          "pattern": "^[A-Za-z0-9._:/-]{1,180}$",
+          "title": "Model",
+          "type": "string"
+        },
+        "max_request_bytes": {
+          "default": 20000000,
+          "maximum": 125829120,
+          "minimum": 256,
+          "title": "Max Request Bytes",
+          "type": "integer"
+        },
+        "max_images": {
+          "default": 12,
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Max Images",
+          "type": "integer"
+        },
+        "supports_temperature": {
+          "default": false,
+          "title": "Supports Temperature",
+          "type": "boolean"
+        },
+        "supports_seed": {
+          "default": false,
+          "title": "Supports Seed",
+          "type": "boolean"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seed"
+        },
+        "estimate_per_call": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Estimate Per Call"
+        }
+      },
+      "required": [
+        "id",
+        "provider",
+        "model"
+      ],
+      "title": "ModelSpec",
+      "type": "object"
+    },
+    "Pipeline": {
+      "additionalProperties": false,
+      "properties": {
+        "stages": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Stages",
+          "type": "array"
+        },
+        "max_final_claims": {
+          "default": 3,
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Max Final Claims",
+          "type": "integer"
+        },
+        "invalid_evidence_policy": {
+          "const": "retain_class_and_fail_support",
+          "default": "retain_class_and_fail_support",
+          "title": "Invalid Evidence Policy",
+          "type": "string"
+        },
+        "no_majority_vote": {
+          "const": true,
+          "default": true,
+          "title": "No Majority Vote",
+          "type": "boolean"
+        }
+      },
+      "title": "Pipeline",
+      "type": "object"
+    },
+    "Review": {
+      "additionalProperties": false,
+      "properties": {
+        "reference_reviewers": {
+          "const": 2,
+          "default": 2,
+          "title": "Reference Reviewers",
+          "type": "integer"
+        },
+        "evidence_reviewers": {
+          "const": 2,
+          "default": 2,
+          "title": "Evidence Reviewers",
+          "type": "integer"
+        },
+        "independent_adjudicator": {
+          "const": true,
+          "default": true,
+          "title": "Independent Adjudicator",
+          "type": "boolean"
+        },
+        "evidence_blind_to": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Blind To",
+          "type": "array"
+        },
+        "rubric": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "title": "Rubric",
+          "type": "object"
+        },
+        "report_rating": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Report Rating",
+          "type": "array"
+        },
+        "instructions": {
+          "default": "",
+          "maxLength": 2000,
+          "title": "Instructions",
+          "type": "string"
+        },
+        "require_comments": {
+          "default": false,
+          "title": "Require Comments",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "evidence_blind_to",
+        "rubric",
+        "report_rating"
+      ],
+      "title": "Review",
+      "type": "object"
+    },
+    "View": {
+      "additionalProperties": false,
+      "properties": {
+        "grids": {
+          "items": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,62}$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Grids",
+          "type": "array"
+        },
+        "locator": {
+          "default": false,
+          "title": "Locator",
+          "type": "boolean"
+        },
+        "overview": {
+          "default": false,
+          "title": "Overview",
+          "type": "boolean"
+        },
+        "link": {
+          "anyOf": [
+            {
+              "const": "detail_center_in_architecture",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Link"
+        }
+      },
+      "required": [
+        "grids"
+      ],
+      "title": "View",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,62}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "version": {
+      "pattern": "^\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}$",
+      "title": "Version",
+      "type": "string"
+    },
+    "organ": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Organ",
+      "type": "string"
+    },
+    "material": {
+      "default": "Index H&E slide",
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Material",
+      "type": "string"
+    },
+    "stain": {
+      "default": "H&E",
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Stain",
+      "type": "string"
+    },
+    "task": {
+      "default": "slide_classification",
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Task",
+      "type": "string"
+    },
+    "unit": {
+      "default": "index_slide",
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+    },
+    "allowed_metadata": {
+      "items": {
+        "enum": [
+          "organ",
+          "stain",
+          "material",
+          "task",
+          "unit"
+        ],
+        "type": "string"
+      },
+      "title": "Allowed Metadata",
+      "type": "array"
+    },
+    "zero_shot": {
+      "const": true,
+      "default": true,
+      "title": "Zero Shot",
+      "type": "boolean"
+    },
+    "class_mode": {
+      "default": "closed",
+      "enum": [
+        "open",
+        "closed"
+      ],
+      "title": "Class Mode",
+      "type": "string"
+    },
+    "diagnostic_classes": {
+      "items": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,62}$",
+        "type": "string"
+      },
+      "maxItems": 60,
+      "title": "Diagnostic Classes",
+      "type": "array"
+    },
+    "class_rules": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "title": "Class Rules",
+      "type": "object"
+    },
+    "class_details": {
+      "patternProperties": {
+        "^[A-Za-z][A-Za-z0-9_-]{0,62}$": {
+          "$ref": "#/$defs/ClassDetail"
+        }
+      },
+      "title": "Class Details",
+      "type": "object"
+    },
+    "abstention": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,62}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": "indeterminate",
+      "title": "Abstention"
+    },
+    "technical_failure_is_diagnostic_label": {
+      "const": false,
+      "default": false,
+      "title": "Technical Failure Is Diagnostic Label",
+      "type": "boolean"
+    },
+    "image_plan": {
+      "$ref": "#/$defs/Imaging"
+    },
+    "pipeline": {
+      "$ref": "#/$defs/Pipeline"
+    },
+    "inference": {
+      "$ref": "#/$defs/Inference"
+    },
+    "review": {
+      "$ref": "#/$defs/Review"
+    },
+    "analysis": {
+      "$ref": "#/$defs/Analysis"
+    },
+    "prompts": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Prompts",
+      "type": "object"
+    },
+    "model_presets": {
+      "items": {
+        "$ref": "#/$defs/ModelSpec"
+      },
+      "maxItems": 16,
+      "title": "Model Presets",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "version",
+    "organ",
+    "diagnostic_classes",
+    "class_rules",
+    "image_plan",
+    "pipeline",
+    "inference",
+    "review",
+    "analysis",
+    "prompts"
+  ],
+  "title": "ResearchProtocol",
+  "type": "object"
+}

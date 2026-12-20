@@ -1,0 +1,178 @@
+{
+  "image_batch": {
+    "type": "object",
+    "properties": {
+      "assessed_field_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "observations": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "provisional_class": {
+        "type": "string",
+        "enum": [
+          "nonmalignant",
+          "AH_EIN",
+          "carcinoma",
+          "indeterminate"
+        ]
+      },
+      "explanation": {
+        "type": "string"
+      },
+      "uncertainty": {
+        "type": "string"
+      },
+      "evidence": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "claim": {
+              "type": "string"
+            },
+            "field_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "claim",
+            "field_ids"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "assessed_field_ids",
+      "observations",
+      "provisional_class",
+      "explanation",
+      "uncertainty",
+      "evidence"
+    ],
+    "additionalProperties": false
+  },
+  "adjacent_aggregation": {
+    "type": "object",
+    "properties": {
+      "considered_report_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "provisional_class": {
+        "type": "string",
+        "enum": [
+          "nonmalignant",
+          "AH_EIN",
+          "carcinoma",
+          "indeterminate"
+        ]
+      },
+      "explanation": {
+        "type": "string"
+      },
+      "uncertainty": {
+        "type": "string"
+      },
+      "evidence": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "claim": {
+              "type": "string"
+            },
+            "field_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "claim",
+            "field_ids"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "considered_report_ids",
+      "provisional_class",
+      "explanation",
+      "uncertainty",
+      "evidence"
+    ],
+    "additionalProperties": false
+  },
+  "final_slide": {
+    "type": "object",
+    "properties": {
+      "diagnosis": {
+        "type": "string",
+        "enum": [
+          "nonmalignant",
+          "AH_EIN",
+          "carcinoma",
+          "indeterminate"
+        ]
+      },
+      "morphological_label": {
+        "type": "string"
+      },
+      "explanation": {
+        "type": "string"
+      },
+      "uncertainty": {
+        "type": "string"
+      },
+      "evidence": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "claim": {
+              "type": "string"
+            },
+            "field_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          },
+          "required": [
+            "claim",
+            "field_ids"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 3
+      }
+    },
+    "required": [
+      "diagnosis",
+      "morphological_label",
+      "explanation",
+      "uncertainty",
+      "evidence"
+    ],
+    "additionalProperties": false
+  }
+}

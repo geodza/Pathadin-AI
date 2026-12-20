@@ -84,7 +84,7 @@ registry = json.loads(registry_file.read_text(encoding='utf-8')) if registry_fil
 
 async def local_only(request: Request, call_next):
 
-    if request.method not in {'GET','HEAD','OPTIONS'} and not request.url.path.startswith('/api/study-reader/') and not secrets.compare_digest(request.headers.get('x-pathadinai-token',''),TOKEN):
+    if (request.method not in {'GET','HEAD','OPTIONS'} or request.url.path.startswith('/api/he/')) and not request.url.path.startswith(('/api/study-reader/','/api/he-reader/')) and not secrets.compare_digest(request.headers.get('x-pathadinai-token',''),TOKEN):
 
         return JSONResponse({'detail':'Local session token required'},status_code=403)
 
@@ -96,7 +96,7 @@ async def local_only(request: Request, call_next):
 
     response.headers['Referrer-Policy'] = 'no-referrer'
 
-    if request.url.path in {'/','/static/app.js','/static/style.css','/static/workspace.js'}:
+    if request.url.path.startswith(('/protocols','/api/he/','/he-reader/','/api/he-reader/')) or request.url.path in {'/','/static/app.js','/static/style.css','/static/workspace.js'}:
 
         response.headers['Cache-Control'] = 'no-store'
 
@@ -146,13 +146,18 @@ def index():
 
 
 
+def is_research_fixture(entry):
+    path = entry.get('path')
+    return bool(path) and Path(path).is_relative_to(DATA / 'he-research' / 'fixtures')
+
+
 @app.get('/api/config')
 
 def config():
 
     return {'providers':configured(),'openslide_error':OPENSLIDE_ERROR,
 
-            'slides':[{'id':sid,'name':v['name']} for sid,v in list(registry.items())],
+            'slides':[{'id':sid,'name':v['name']} for sid,v in list(registry.items()) if not is_research_fixture(v)],
 
             'runs':[{'id':j['id'],'organ':j['organ'],'status':j['status'],'created_at':j['created_at'],
 
@@ -387,6 +392,9 @@ def review_mask(sid:str,body:MaskReviewInput):
 @app.post('/api/prepare')
 
 async def prepare_run(body:PrepareInput):
+
+    if is_research_fixture(registry.get(body.slide_id, {})):
+        raise HTTPException(400,'Use the offline exercise for generated research slides.')
 
     slide = get_slide(body.slide_id)
 
@@ -817,3 +825,5 @@ from .local_jobs import register_local_jobs
 
 local_library = register_local_models(app, DATA)
 register_local_jobs(app, DATA, get_slide, local_library.resolve)
+from .he_api import install as install_he_protocols
+install_he_protocols(app, DATA, BASE, TOKEN, get_slide, open_slide, OpenInput, mask_store, configured,lambda sid:slides.pop(sid,None))

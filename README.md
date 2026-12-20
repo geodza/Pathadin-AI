@@ -1,6 +1,6 @@
 # Pathadin AI
 
-**Whole-slide image analysis for pathology research** · Version 5.0.0
+**Whole-slide image analysis for pathology research** · Version 5.1.0
 
 Open a digital slide, mark the tissue of interest, run a local detector and review its predictions at the original slide coordinates. Pathadin uses a Python service on your computer and a browser-based viewer.
 
@@ -10,6 +10,7 @@ Open a digital slide, mark the tissue of interest, run a local detector and revi
 
 | Workspace | What you can do | Processing |
 | --- | --- | --- |
+| H&E · Protocols | Freeze a study design, inspect the exact fields, schedule repeated readings, collect independent ratings and recalculate results. | Local preflight and optional authorised remote analysis |
 | AI Models | Preview a field, analyse a polygon, a reviewed tissue mask or an entire slide, then inspect, correct and export detections. | Local ONNX Runtime |
 | H&E · Histology | Review tissue coverage, inspect exact model inputs, compare model responses and revisit cited fields. | Local slide preparation and optional remote analysis |
 | IHC · Cell counting | Measure DAB staining, review positive and negative nuclei and edit stain masks. | Local image processing |
@@ -17,10 +18,10 @@ Open a digital slide, mark the tissue of interest, run a local detector and revi
 
 ## Quick start on Windows
 
-1. Install 64-bit Python 3.12. Download and extract [the source archive](https://github.com/geodza/Pathadin-AI/archive/refs/heads/main.zip) or clone this repository.
+1. Install 64-bit Python 3.12. Clone this repository or extract the source archive into a new folder.
 2. Double-click **START PATHADIN.bat**. The first launch creates a private Python environment and installs the dependencies. Keep the console window open.
-3. The application opens at [127.0.0.1:8766](http://127.0.0.1:8766/?workspace=local). Choose **Browse files** and select a slide. If calibration is missing, enter both measured pixel spacings and reopen the image.
-4. Choose **AI Models → Manage models** to import a detector. Centre a tissue field in the viewer and select **Run preview** before starting a larger analysis.
+3. The app opens **H&E protocols**. Choose **Slide viewer**, open an authorised slide and check its calibration. For a study, follow the [local preflight](#local-he-preflight) below.
+4. To run a local detector, choose **AI Models → Manage models** in the slide viewer. Import a detector and choose **Run preview** on a tissue field before analysing a larger area.
 
 For a command-line setup, run the following commands in the repository folder.
 
@@ -30,6 +31,17 @@ py -3.12 setup.py
 ```
 
 OpenSlide reads supported whole-slide files, including SVS, MRXS, NDPI and compatible pyramidal TIFFs. Keep each MRXS file together with its companion directory. Ordinary JPEG and PNG images also work. Physical measurements and local model runs require calibration.
+
+## Local H&E preflight
+
+You can inspect the exact images and planned requests without a provider key. Preflight sends no images to a provider and incurs no API charges.
+
+1. In **Slide viewer**, check the tissue outline against the slide, correct the mask and choose **Save reviewed mask**.
+2. Return to **H&E protocols**. Select a suitable protocol, choose **Validate → Freeze version → New study**, then select **One registered slide**. Choose **Pilot** only for a patient set aside from the main cohort.
+3. Enter pseudonymous case and patient IDs, source, material and the intended provider and model ID. Choose one reading and leave comparison views unchecked. Select **Create local study**.
+4. In **Cases & preview**, select **Refresh masks → Prepare**. Inspect the grid, exact PNGs, request sizes and estimated calls. Stop here for a local check. **Start / resume study** in the reading queue requires separate authorisation for external processing.
+
+Open **Guide** in the app for the detailed [pathologist’s guide](static/he-guide.html).
 
 ## Local detectors
 
@@ -63,8 +75,11 @@ The device selector offers CUDA after a successful runtime check. Consult the [O
 
 ## Guides and checks
 
+- [H&E research review and verification](docs/RESEARCH.md) · [Imaging](docs/IMAGING.md) · [Requests and recovery](docs/ENGINE.md) · [Sampling and analysis](docs/ANALYSIS.md)
+- Recalculate an H&E archive locally with `python he-recalculate.py study.zip --output tables --verify`. Preserve the source version and locked dependencies.
+
 - [Local model guide](static/local-guide.html) · [IHC counting](IHC%20-%20START%20HERE.txt) · [IHC study](IHC%20STUDY%20-%20START%20HERE.txt) · [Folder analysis](FOLDER%20ANALYSIS%20-%20START%20HERE.txt)
-- Open **OPEN MANUAL.bat** for the formatted local guide. Run `python -m unittest discover -s tests -q` in the installed environment for automated software checks. These checks do not measure clinical accuracy.
+- Open **OPEN MANUAL.bat** for the H&E guide. Run `python -m unittest discover -s tests -q` in the installed environment for automated software checks. The H&E tests use generated images and prepared responses. They do not measure clinical accuracy or verify live provider behaviour.
 
 ## Acknowledgements
 

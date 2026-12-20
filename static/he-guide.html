@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>H&amp;E research guide · Pathadin AI</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#203e3a;background:#f6f7f5;font:16px/1.53 "Segoe UI",sans-serif}
+header{background:#124c44;color:#fff;padding:24px max(5%,calc((100% - 1020px)/2)) 34px}
+header b,header nav{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header nav{justify-content:flex-start;font-size:14px}header a{color:#cef0e5}h1{font-size:clamp(29px,4vw,42px);line-height:1.15;letter-spacing:-.03em;margin:28px 0 12px}
+header p{max-width:670px;color:#dcf4ea;margin:0 0 25px}header span{font-size:13px;font-weight:500;letter-spacing:.04em}
+a{color:#126252;text-underline-offset:3px}main{width:min(90%,1020px);margin:27px auto 55px}
+section{padding:10px 0 24px;border-bottom:1px solid #d5dedb}h2{font-size:24px;line-height:1.28;margin:19px 0 12px;color:#104b41}
+h3{font-size:18px;margin:17px 0 4px}p,ul,ol{margin:8px 0 14px;max-width:89ch}li+li{margin-top:7px}li{padding-left:4px}li::marker{font-weight:bold;color:#126252}
+aside{background:#e2f0eb;border-left:4px solid #267061;padding:15px 20px;margin:18px 0 12px}.warn{background:#fff1df;border-color:#bc722f}
+code{font:14px/1.5 Consolas,monospace;overflow-wrap:anywhere}pre{white-space:pre-wrap;background:#173d39;color:#fff;padding:16px;border-radius:6px;max-width:100%}
+table{border-collapse:collapse;line-height:1.45;width:100%;margin:16px 0;text-align:left;background:#fff}td,th{padding:12px;vertical-align:top;border-bottom:1px solid #d5dedb}th{background:#e2ebe7}td:first-child{width:24%;font-weight:600}
+footer{padding-top:18px;font-size:14px} @media(max-width:550px){body{font-size:15px}td,th{padding:8px}ol,ul{padding-left:20px}}
+@media print{body,header{background:white;color:black}header{padding:0}header p{color:black}header nav,footer{display:none}main{width:100%;margin:0}tr,li,aside,pre{break-inside:avoid}h2,h3{break-after:avoid}pre{color:black}}
+</style></head>
+<body><header><b>Pathadin AI <span>5.1.0 &nbsp; / &nbsp; Research use only</span></b>
+<h1>From an index slide to a reviewed result</h1>
+<p>Inspect a registered slide locally, plan a study and collect independent assessments of the reference diagnosis and the evidence cited by each model.</p>
+<nav aria-label="Guide"><a href="#preflight">Local preflight</a><a href="#design">Study design</a><a href="#inspect">Slide review</a><a href="#run">Readings</a><a href="#review">Blind review</a><a href="#export">Tables &amp; export</a></nav></header>
+<main>
+<aside><strong>Start here.</strong> Launch Pathadin AI and keep its console open. The app opens <strong id="open">H&amp;E protocols</strong>. Choose <strong>Slide viewer</strong> to register a slide, edit tissue masks or use <a href="local-guide.html">local detectors</a>.</aside>
+<section id="preflight"><h2>1 &nbsp; Check one slide locally</h2>
+<p>Preflight prepares the exact images and estimates the number of requests. It needs no provider key, sends no images to a provider and incurs no API charges.</p>
+<ol><li>In <strong>Slide viewer</strong>, open an authorised slide. Verify the pixel spacing on both axes. Inspect the tissue outline, correct omissions and choose <strong>Save reviewed mask</strong>.</li>
+<li>Return to <strong>H&amp;E protocols</strong> and choose a profile suited to the slide. For endometrial tissue, review <strong>Endometrium H&amp;E — Zero-shot v1</strong>. Choose <strong>Validate</strong>, resolve warnings, then select <strong>Freeze version → New study</strong>.</li>
+<li>Select <strong>One registered slide</strong> and choose the slide. Reopen the form if you just registered it. Use <strong>Pilot</strong> only for a patient set aside from the main cohort. Enter pseudonymous case and patient IDs, source, material and the source of any manual calibration.</li>
+<li>Under <strong>Models and limits</strong>, select the intended provider and enter the exact model ID and version. Keep one primary view, one reading and no comparisons. Choose <strong>Create local study</strong>.</li>
+<li>Under <strong>Cases &amp; preview</strong>, select <strong>Refresh masks</strong> and then <strong>Prepare</strong>. Inspect the grids, links, exact PNGs, request sizes and planned calls. Use <strong>Inspect</strong> to reopen the preview.</li></ol>
+<aside><strong>Stop here for a local check.</strong> Preflight produces no model diagnosis. External analysis requires separate authorisation under <strong>Reading queue</strong>.</aside></section>
+<section id="design"><h2>2 &nbsp; Define a study</h2>
+<h3>Choose the rules before enrolling cases</h3>
+<p>For a different organ, duplicate <strong>Custom H&amp;E</strong>. Enter the organ, material and question. Set class codes, definitions, mixed-finding priority and the abstention rule. For open text, decide in advance how you will handle spelling and synonyms. Review the grids, all three prompts and model settings. Keep labelled examples, case-specific history and diagnoses out of zero-shot prompts.</p>
+<p>Use <strong>Export</strong> to retain a draft as JSON or YAML. <strong>Freeze version</strong> stores a permanent snapshot and its SHA-256. Edit a frozen profile to create a new version. Each study retains its original snapshot.</p>
+<h3>Register index slides</h3>
+<p>For one slide, load it in <strong>Slide viewer</strong> and select <strong>One registered slide</strong> during enrolment. For a cohort choose <strong>CSV registry</strong> and download the templates. Use comma-separated UTF-8 files with headers. Keep patient codes stable across the pilot and main registries so overlap checks work.</p>
+<table><thead><tr><th>Local file</th><th>Contents</th></tr></thead><tbody>
+<tr><td>Case registry</td><td>Required columns are <code>case_id,patient_id,source,material</code>. Enter one pseudonymous patient and one index slide per case. Add <code>scanner</code>, <code>selection_reason</code>, <code>stratum</code> and the frozen <code>protocol_id</code> where applicable. Use <code>cohort</code> values <code>pilot</code>, <code>main</code> (default) or <code>excluded</code>. Document exclusions in <code>exclusion_reason</code>.</td></tr>
+<tr><td>File links</td><td>Supply either a registered <code>slide_id</code> or a <code>file_key</code> in the case registry. Match each file key to an absolute path in a separate private file with header <code>file_key,path</code>. Keep both files local.</td></tr>
+<tr><td>Calibration</td><td>If scanner calibration is missing or inconsistent, verify both axes independently. Enter <code>mpp_x,mpp_y,calibration_source</code> in the registry. Values are in µm per pixel. Reopen a registered slide with the verified calibration when necessary.</td></tr>
+<tr><td>Fixed assignments</td><td>To reuse an existing selection, import <code>arm,case_id</code> in the original order. Arm names are <code>primary</code>, <code>comparison</code> and <code>repeatability</code>. A case may enter both subsets once. Both subsets come from the primary arm.</td></tr>
+</tbody></table>
+<h3>Set the selection and budget</h3>
+<p>Choose exact model IDs, generation settings supported by each endpoint, total calls including retries, and any estimated cost limit. Set the primary view, optional comparisons, total readings including the first, strata and quotas. A blank quota column takes all eligible cases in that enabled arm. Once a count is entered, unspecified strata in that column receive zero.</p>
+<p><strong>Check 703-case example</strong> shows the example design for three models. Its 3,729 observations include each primary reading only once. Check your actual plan separately. Each observation may require many calls. Review the estimate again after preparing the real image batches.</p></section>
+<section id="inspect"><h2>3 &nbsp; Inspect what the models will see</h2>
+<ol><li>Open <strong>Review mask</strong> for each slide. Check pale tissue, detached fragments, folds and non-tissue artefacts against the original slide. Correct and save the reviewed mask. Return to the study and select <strong>Refresh masks</strong>.</li>
+<li>Choose <strong>Prepare</strong> on a representative case before <strong>Preflight all locally</strong>. Check the mask revision, individual grids, uncovered pixels, field links and edge padding. After an edit, choose <strong>New revision</strong> for that case. Existing readings keep their original revision.</li>
+<li>Under <strong>Inspect</strong> compare the selected views. In the endometrium profile, Detail only uses 2,048 native pixels per side with no map. Architecture only uses 2,000 µm per side at 1 µm/px plus a map. Combined reuses both grids and the map. Coloured rectangles locate sampled fields.</li>
+<li>Inspect the exact PNGs, order, dimensions, hashes and request sizes. Resolve preparation errors before authorisation. An oversized PNG can block a reading. The program preserves the chosen resolution.</li></ol>
+<aside class="warn"><strong>Check privacy on the actual images.</strong> Visible labels, markings and identifiers can survive pixel extraction. Check the prompts and other free text as well. A complete grid covers only the reviewed mask. A list of acknowledged field IDs cannot show whether a model examined the features.</aside></section>
+<section id="run"><h2>4 &nbsp; Lock the reference and run the queue</h2>
+<p>For a main study, perform the reference task in section 5 before freezing the plan. A design stratified by reference also needs those labels. Select <strong>Freeze plan</strong>. Review the planned observations, overlap, missing plans, model IDs and call cap under <strong>Reading queue</strong>.</p>
+<p><strong>Start / resume study</strong> opens an authorisation prompt for external processing. Continue only with permission to send those images to those providers. Calls can incur charges. The estimate uses the per-call values you entered. It cannot guarantee the amount billed.</p>
+<p>Leave the service running for scheduled readings. Consecutive readings for the same case and model, including different views, wait at least 24 hours. <strong>Pause</strong> allows work in progress to settle. After a restart, reopen the study and resume explicitly. A new reading gets its own run ID. A resumed reading reuses recorded responses from that run.</p>
+<p>Check <strong>Diagnosis</strong>, <strong>Reference agreement</strong>, <strong>Evidence status</strong> and <strong>Technical status</strong> separately. A broken citation can fail evidence while leaving a valid diagnostic label intact. Only traceable IDs open images. Check the report tree for failures and the coverage view for planned, sent and acknowledged fields.</p></section>
+<section id="review"><h2>5 &nbsp; Collect independent readings</h2>
+<p>Under <strong>Blind review</strong>, enter distinct pseudonymous reader codes for two initial reviewers and an adjudicator in each task. Choose <strong>Issue link</strong> separately for each reader. Supervise separate sessions on the same trusted computer. Keep the coordinator screen and study files private. Replacing a link invalidates the previous one.</p>
+<ul><li><strong>Reference diagnosis.</strong> Each pathologist reads the index slide independently. The third resolves a disagreement. Keep the original clinical report and model results out of sight.</li>
+<li><strong>Evidence.</strong> After primary classification, each reader sees the report and cited images. Record link resolution, visibility, relevance, material unsupported assertions and comments. Distinguish <em>unassessable</em> from <em>no</em>. Give a report-level pass or fail. Complete the human ratings even when a link failed automatically.</li></ul>
+<p>After resolving disputes and completing all readings, choose <strong>Reveal reference</strong>. This permanently closes the reader links and makes agreement available to the coordinator. Keep prospective classification separate from any later regrouping of labels.</p></section>
+<section id="export"><h2>6 &nbsp; Analyse, export and verify</h2>
+<p>Choose <strong>Results &amp; export → Calculate tables</strong>. Check pending work, denominators, missing classes and excluded pairs first. Compare coverage and correct diagnoses across the full plan with accuracy among classifications. Pending review can leave a metric unavailable. For a secondary analysis, save a named version under <strong>Retrospective label grouping</strong>.</p>
+<p>Pause active work before export. <strong>De-identified tables</strong> provides the reduced analysis package. Inspect rare groups before sharing. <strong>Private audit archive</strong> includes linkage information, exact PNGs, private comments and raw logs. It is an ordinary ZIP. Restrict access and use encrypted storage. Retain the original WSI separately.</p>
+<p>To verify a saved archive, run this command in the matching installed project directory, replacing the ZIP name with your path.</p>
+<pre><code>.\.venv\Scripts\python.exe he-recalculate.py study.zip --output tables --verify</code></pre>
+<p>Verification recalculates the saved observations and compares the exported tables and figure offline. It cannot validate the original interpretation or establish how a past study was run.</p>
+<aside class="warn"><strong>Research use only.</strong> Software tests used generated images and prepared responses. They do not establish clinical validity, diagnostic accuracy or live provider behaviour.</aside></section>
+<footer>Pathadin AI · H&amp;E protocols &nbsp; / &nbsp; <a href="#preflight">Back to local preflight</a></footer>
+</main><script>if(location.protocol==='http:' || location.protocol==='https:'){const label=document.getElementById('open'),link=document.createElement('a');link.href='/protocols';link.textContent=label.textContent;label.replaceChildren(link);}</script></body></html>
