@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="pathadinai-token" content="__SESSION_TOKEN__"><title>Pathadin AI 5.0 · Histology and IHC</title>
+<link rel="stylesheet" href="/static/style.css?v=5.0.0"><script defer src="/static/vendor/openseadragon.min.js"></script><script defer src="/static/app.js?v=5.0.0"></script><script defer src="/static/workspace.js?v=5.0.0"></script><script defer src="/static/queue.js?v=5.0.0"></script><script defer src="/static/coverage.js?v=5.0.0"></script><script defer src="/static/ihc.js?v=5.0.0"></script><script defer src="/static/workflow.js?v=5.0.0"></script><script defer src="/static/ihc-navigation.js?v=5.0.0"></script><script defer src="/static/region-presets.js?v=5.0.0"></script><link rel="stylesheet" href="/static/local.css?v=5.0.0"><script defer src="/static/local.js?v=5.0.0"></script></head>
+<body data-workflow="he">
+<header class="top"><a class="brand" href="/"><svg width="29" height="29" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#14584e"/><g transform="rotate(-32 15 15)"><rect x="5" y="10" width="20" height="10" rx="2" fill="#f2faf6"/><path d="M10 10v10" stroke="#14584e"/><circle cx="17" cy="15" r="3" fill="#d488a2"/></g></svg>Pathadin <span>AI</span><small>V5 · RESEARCH</small></a><div class="top-right"><span class="dot"></span> Local WSI viewer <span class="divider">/</span><span>Version 5.0.0</span></div></header>
+<nav id="workflowtabs" class="workflow-tabs" aria-label="Analysis workspace"><button id="hejump" aria-pressed="true">H&amp;E · Histology</button><button id="ihcjump" aria-pressed="false">IHC · Cell counting</button><button id="lmJump" aria-pressed="false">AI Models</button><a id="studyjump" href="/study" target="_blank" rel="noopener">IHC · Research study ↗</a><span id="workflowhint">Research use only</span></nav>
+<div id="activity" role="status" aria-live="polite" hidden></div>
+<details id="folderqueue" class="folder-queue he-only"><summary>Folder analysis — process selected slides automatically</summary>
+<p>Choose a file inside your folder, or paste the folder path. Organ is optional context; it is never inferred from filenames.</p>
+<div class="mask-tools"><input id="queuefolder" placeholder="C:\slides" aria-label="Folder path"><button id="queuebrowse">Choose a file in folder…</button><label><input id="queuesubfolders" type="checkbox"> Include subfolders</label><button id="queuescan">Scan folder</button></div>
+<div class="mask-tools"><input id="queueorgan" placeholder="Organ for selected slides (optional)" aria-label="Shared organ"><button id="queueapplyorgan">Apply organ to selected</button><button id="queueselectall">Select all</button><button id="queueselectnone">Select none</button></div>
+<p>New queues copy the field settings, diagnostic vocabulary and selected models from the controls below. Settings are frozen for that queue. Create a new queue to change them. Missing calibration is flagged rather than guessed.</p>
+<div class="mask-tools"><label>Mask handling <select id="queuemask"><option value="review">Review masks before analysis</option><option value="automatic">Unattended automatic masks (not reviewed)</option></select></label><label>Total request cap <input id="queuecap" type="number" min="1" max="1000000" value="1000"></label><button id="queuecreate">Create queue from selection</button></div>
+<div class="mask-tools"><select id="queuehistory" aria-label="Saved folder queues"><option value="">Saved queues…</option></select><button id="queuepreflight">Generate masks / check slides</button><button id="queuestart">Start / resume queue</button><button id="queuepause">Pause after current slide</button><button id="queueskip">Cancel current slide</button><button id="queueretry">Retry failed slides</button><a id="queueexport" class="secondary disabled">Export results CSV</a></div>
+<p id="queuestatus" role="status">No queue selected. Scanning and preflight do not call models.</p><p id="queuesettings" class="hint"></p>
+<label for="queuecontext">Additional information or question for every slide (optional)</label><textarea id="queuecontext" rows="3" maxlength="6000" placeholder="Shared background or question for all selected slides"></textarea><p class="hint">Saved when the queue is created. Applies to every slide; leave blank if not applicable to all. Sent to the selected providers.</p>
+<div class="queue-table-wrap"><table><thead><tr><th>Select</th><th>Slide / organ</th><th>Mask</th><th>Progress</th><th>Open</th></tr></thead><tbody id="queuerows"></tbody></table></div>
+<p class="hint">The cap counts actual attempts across all selected models, including retries. Plans may increase when large batches are split. Disk space is checked before each slide; 512 MB is only a minimum reserve, not a guarantee that a slide will fit. Account errors pause the queue. Keep the computer awake. CSV report links refer to this local app; export individual run JSON/GeoJSON for portable reports.</p>
+</details><main>
+<aside class="setup"><div class="section-heading"><h2 id="workflowheading">H&amp;E slide</h2></div><label for="path">Slide or image</label><div class="input-row"><input id="path" placeholder="C:\slides\case.svs"><button id="browse" class="icon-button" title="Browse for WSI">…</button></div>
+<button id="open" class="secondary full">Open image / WSI</button>
+<details><summary>Missing calibration?</summary><p>Use measured µm/px. Reopen the slide after entering both axes.</p><div class="input-row"><input id="mppx" type="number" min="0.001" step="0.01" placeholder="MPP-X"><input id="mppy" type="number" min="0.001" step="0.01" placeholder="MPP-Y"></div></details>
+
+<div class="local-only lm-row">
+<button id="lmRecent" class="lm-link">Reopen saved run</button>
+<button id="lmUseHE" class="lm-link" hidden>Use H&amp;E slide</button>
+</div>
+<section class="local-only lm-block" id="lmSetup">
+<div class="lm-head"><h2>Detector</h2><button class="lm-link" id="lmManage">Manage models</button></div>
+<label for="lmModel">Local model</label>
+<select id="lmModel"><option value="">Loading models…</option></select>
+<p id="lmSpec" class="lm-note"></p>
+<button id="lmInstall" class="secondary full" hidden>Import a model</button>
+<label for="lmDevice">Compute device</label><select id="lmDevice" aria-label="Compute device"><option value="">Checking devices…</option></select>
+<div class="lm-rule"></div>
+<div class="lm-head"><h2>Area to analyse</h2></div>
+<select id="lmScope" aria-label="Area to analyse">
+<option value="preview">Preview · centre field</option>
+<option value="region">Saved polygon</option>
+<option value="tissue">Reviewed tissue</option>
+<option value="whole">Entire slide</option>
+</select>
+<div id="lmRegionBox" hidden><label for="lmRegion">Region</label><select id="lmRegion"></select>
+<button class="secondary full" id="lmDraw">Draw a new polygon</button></div>
+<button id="lmMask" class="secondary full" hidden>Review tissue mask</button>
+<p id="lmScopeHint" class="lm-note"></p>
+<button id="lmStart" class="primary full" disabled>Run preview</button>
+<button id="lmPause" class="secondary full" hidden>Pause</button>
+<div id="lmRunState" aria-live="polite" hidden>
+<progress id="lmProgress" value="0" max="1"></progress><p id="lmStatus"></p></div>
+<p id="lmError" class="lm-error" role="alert" hidden></p>
+<div class="lm-rule"></div>
+<label for="lmHistory">Saved runs on this slide</label>
+<select id="lmHistory"><option value="">No runs yet</option></select>
+<p class="lm-note">Local runs stay on this computer. Check the stain and scale before running. <a href="/static/local-guide.html" target="_blank" rel="noopener">Guide ↗</a></p>
+</section>
+<label for="organ">Organ (optional context)</label><input id="organ" placeholder="e.g. Breast, Uterus — or leave blank" maxlength="120"><p class="hint">A contextual hint, not a diagnostic restriction. Counting works without it.</p><div class="he-only"><details><summary>Additional information / question</summary><label for="additionalcontext">Additional information or question (optional)</label>
+<textarea id="additionalcontext" rows="5" maxlength="6000" placeholder="e.g. H&amp;E, testicular biopsy. Is the architecture preserved? Explain the visible evidence." aria-describedby="contexthelp"></textarea>
+<p class="hint" id="contexthelp">Sent to every selected model, including report synthesis. The answer appears in the explanation. Do not include patient identifiers. Changing this text starts a fresh analysis using the prepared images; previous answers remain in the run JSON. Leave blank for image-and-organ-only analysis.</p>
+</details><details><summary>Analysis settings</summary><label for="fieldmode">Field size mode</label><select id="fieldmode"><option value="physical">Physical size (µm per side)</option><option value="magnification">Nominal magnification (scanner metadata)</option><option value="relative">Percentage of each tissue fragment</option></select>
+<label for="fieldsize">Field width and height</label><select id="fieldsize"><option>250</option><option selected>500</option><option>750</option><option>1000</option><option>1500</option><option>2000</option></select>
+<p class="hint" id="fieldhint">500 µm per side. Physical fields preserve context around small fragments, clipped at image boundaries.</p>
+<label for="fieldoutput">Architectural image sent to model</label><select id="fieldoutput"><option value="256">Up to 256 px · lowest detail</option><option value="512">Up to 512 px · reduced detail</option><option value="768">Up to 768 px · reduced detail</option><option value="1024" selected>Up to 1024 px · resized context</option><option value="2048">Up to 2048 px · resized context</option><option value="0">Native pixels · larger payload</option></select>
+<p class="hint">Smaller images reduce architectural detail and payload. In physical-size mode, the tissue footprint stays the same. In nominal-magnification mode, fewer pixels cover a smaller field. Optional native detail, overview and locator images are unchanged.</p><label><input id="secondpass" type="checkbox"> Enable second pass at lower magnification</label><select id="secondmag" aria-label="Second pass magnification" disabled><option value="10">10× architecture</option><option value="5">5× architecture</option></select><p class="hint">Optional; off by default. Keeps the primary settings above and adds full coverage of the same mask at 10× or 5×, rendered up to 1024 px. Requires scanner objective metadata. Adds API requests; both scales contribute to the final report.</p><label for="fieldoverlap">Field overlap</label><select id="fieldoverlap"><option value="0">None · fastest</option><option value="0.1">10%</option><option value="0.2">20%</option><option value="0.3">30%</option></select><p class="hint">Overlap adds context at field edges and more requests. It does not change region measurements.</p>
+<label class="check"><input id="fielddetail" type="checkbox" checked> Include native 512 px center detail</label>
+<p class="hint">A center crop is a sample, not complete native-detail coverage. The preview shows every image in the request, including overview and locator.</p>
+<select id="magnification" hidden><option value="native">Native detail</option></select>
+<label for="menu">Diagnostic vocabulary</label><select id="menu"><option value="open" selected>Open labels · any organ</option><option value="uterine">Frozen uterine corpus menu</option></select>
+<div class="input-row"><div><label for="batchsize">Fields / request</label><input id="batchsize" type="number" min="1" max="16" value="4"></div></div>
+<label class="check" hidden><input id="blank" type="checkbox" checked> Reject near-white glass</label><p class="hint">All fields touching the reviewed mask are covered at the displayed architectural resolution. No additional blank filter.</p>
+</details><button id="previewfields" class="secondary full">Preview proposed batch →</button><button id="prepare" class="primary full" disabled>Prepare previewed fields <span>→</span></button>
+<div class="rule"></div><label for="history">Saved runs</label><select id="history"><option value="">Select a saved run…</option></select>
+<details class="cache-panel"><summary>Cached data</summary><button id="cacheinspect">Review removable caches</button><p id="cachenote"></p><div id="cachelist"></div></details>
+</div><section id="ihcsetup" class="ihc-only ihc-controls">
+<h2>IHC counting</h2>
+<label for="ihcquickmarker">Marker on this slide</label><input id="ihcquickmarker" value="ER" list="ihcsuggestions" maxlength="80" placeholder="Type any marker" aria-describedby="ihcmarkererror"><p id="ihcmarkererror" class="hint form-error" role="alert" hidden></p><datalist id="ihcsuggestions"><option>ER</option><option>PR</option><option>HER2</option><option>Ki-67</option><option>p53</option><option>CD3</option><option>CD20</option></datalist>
+<div class="mode-switch" role="group" aria-label="IHC workflow"><button id="ihcauto" aria-pressed="true">Automatic</button><button id="ihcmanual" aria-pressed="false">Manual</button></div>
+<select id="ihcworkflow" hidden><option value="automatic">Automatic</option><option value="manual">Manual</option></select>
+<p id="ihcmodehelp" class="hint">Choose a marker, preview the proposed area, then count.</p>
+<div class="ihc-options"><label>Staining location<select id="ihcprofile"><option value="nuclear">Nuclear staining</option><option value="membrane">Membrane</option><option value="cytoplasmic">Cytoplasm</option></select></label><label>Counting area · all detected cells<select id="ihcscope"><option value="whole">Whole image · all detected cells</option><option value="tumour">Saved tumour regions</option><option value="region">One saved region</option><option value="tissue">Reviewed tissue mask · all nuclei</option></select></label><label id="ihcregionwrap" hidden>Saved region<select id="ihcregion"></select></label><button id="ihcrefreshregions">Refresh saved regions</button></div>
+<button id="ihcdrawarea" class="secondary full">Draw counting area</button>
+<div class="protocol-card"><strong id="ihcprotocoltitle">Select a marker</strong><p id="ihcprotocolnote" class="hint"></p><a id="ihcprotocolsource" target="_blank" rel="noopener" hidden>Rule reference ↗</a></div>
+<label id="ihcbreastwrap" hidden><input id="ihcbreastconfirm" type="checkbox"> I have checked the intended invasive breast carcinoma population and acceptable staining controls.</label><div class="mask-tools"><button id="ihcpreview" class="secondary">1. Preview selected area</button><button id="ihcstart" class="primary" disabled>2. Count / resume</button><button id="ihccancel" disabled>Stop after current field</button></div><p id="ihcstale" class="hint" hidden>Settings changed. Preview a new plan before counting. Saved results keep their original settings.</p>
+<details id="ihcadvanced"><summary>Advanced settings</summary>
+<div class="ihc-options"><label>Scoring rule<select id="ihcscoring"><option value="generic">Generic measurements · no clinical interpretation</option><option value="her2_breast">HER2 breast IHC · research estimate</option><option value="er_breast_2020">Breast ER · ASCO/CAP 2020 criteria</option><option value="pr_breast_2020">Breast PR · ASCO/CAP 2020 criteria</option><option value="her2_breast_2026">Breast HER2 · CAP 2026 reporting</option></select></label><button id="ihcsavepreset">Save settings for this marker</button><button id="ihcloadpreset">Load marker settings</button></div><div class="ihc-options"><label>Counting resolution<select id="ihcresolution"><option value="native">Native slide resolution</option><option value="mpp">Measured µm/px</option><option value="magnification">Nominal magnification</option></select></label><label id="ihcmppwrap" hidden>Target µm/px<input id="ihcmpp" type="number" value="0.5" min="0.05" max="5" step="0.05"></label><label id="ihcmagwrap" hidden>Nominal magnification<select id="ihcmag"><option>5</option><option>10</option><option selected>20</option><option>40</option></select></label><label>Field size unit<select id="ihcunit"><option value="um">µm per side</option><option value="px">Source pixels per side</option></select></label><label>Field width and height<input id="ihcsize" type="number" value="1000" min="128" max="10000" step="1" list="ihcsizes"></label><datalist id="ihcsizes"><option value="500"><option value="1000"><option value="1500"><option value="2000"></datalist></div><details><summary>Segmentation and stain thresholds</summary><p id="ihcunits" class="hint"></p><div class="ihc-options"><label>Minimum nucleus area<input id="ihcmin" type="number" value="12" min="2" step="1"></label><label>Maximum nucleus area<input id="ihcmax" type="number" value="350" min="10" step="1"></label><label>Seed spacing<input id="ihcdistance" type="number" value="3" min="0.5" step="0.5"></label><label>Nucleus threshold mode<select id="ihcthresholdmode"><option value="auto">Automatic · separate stain channels</option><option value="fixed">Fixed threshold</option></select></label><label>Nucleus detection floor / fixed threshold<input id="ihcsignal" type="number" value="0.08" min="0.005" step="0.005"></label><label>Weak DAB cutoff<input id="ihcweak" type="number" value="0.10" min="0.001" step="0.01"></label><label>Moderate DAB cutoff<input id="ihcmoderate" type="number" value="0.25" min="0.001" step="0.01"></label><label>Strong DAB cutoff<input id="ihcstrong" type="number" value="0.50" min="0.001" step="0.01"></label></div><div id="ihcringsettings" class="ihc-options" hidden><label>Inner measurement distance from nucleus<input id="ihcringinner" type="number" value="1" min="0" step="0.5"></label><label>Outer measurement distance from nucleus<input id="ihcringouter" type="number" value="4" min="0.5" step="0.5"></label></div><div class="ihc-options"><label>Complete membrane coverage threshold<input id="ihccompleteness" type="number" value="0.85" min="0.5" max="1" step="0.05"></label><label>Positive pixel fraction per membrane sector<input id="ihcsector" type="number" value="0.10" min="0.01" max="1" step="0.01"></label></div><p class="hint">Nuclei are detected before staining is classified. Pale blue nuclei use a separate detection threshold; nuclear DAB supplies additional candidates. The detection floor and size filters can still miss nuclei: check the negative-only view. DAB positivity cutoffs do not change the detected nuclei. Starting DAB cutoffs are not calibrated ER/PR intensity standards. Preview controls, then freeze a protocol for the study. Nuclear identity is detected automatically. Membrane and cytoplasmic measurement zones are approximate expansions around nuclei; review their candidate stain masks. Tumour-cell classification is not automatic.</p></details><label id="ihccustomwrap" hidden><input id="ihccustom" type="checkbox"> I selected this measurement compartment for this marker. Any marker name is accepted; this algorithm supports DAB / haematoxylin. Other chromogens, multiplex and marker-specific clinical scores need separate validation.</label>
+<details><summary>Marker list</summary><div class="mask-tools"><label class="ihc-wide">Markers, separated by commas<input id="ihcmarkers" value="ER, PR, HER2" maxlength="2400"></label><button id="ihcapply">Apply marker list</button><label>Marker on this slide<select id="ihcmarker"></select></label></div></details>
+<p class="hint">DAB / haematoxylin only. Native resolution is the default. Approximate compartments need review; tumour-cell identity is not determined automatically.</p>
+</details></section></aside>
+<section class="workspace">
+<div class="he-only"><div class="coverage"><div class="coverage-head"><strong id="phase">Ready when you are</strong><span id="progresslabel">—</span></div><div class="track"><div id="progressbar"></div></div><p id="coverageinfo">Full retained-grid coverage is the default. The model sees image batches, then synthesizes regional reports.</p><div id="fingerprint" class="fingerprint">Bundle fingerprint appears after preparation</div></div>
+</div><div class="coverage ihc-only ihc-summary" aria-live="polite"><strong id="ihcstatus">Select a marker and preview its counting mask.</strong><div class="track"><div id="ihcprogress"></div></div><p id="ihcgeometry" class="hint"></p><div id="ihcsummary"></div></div><p id="ihcsource" class="hint">Open one stained image first.</p><div class="viewer-switch ihc-only"><button id="viewslide" aria-pressed="true">Slide only</button><button id="viewcells" aria-pressed="false" disabled>Slide + cell review</button></div>
+<div id="slideview">
+<div class="viewer-header"><div><span class="eyebrow">SLIDE EXPLORER</span><h2 id="slidename">Your whole slide, in context</h2></div><span id="slidebadge" class="badge">NO SLIDE</span></div>
+<div class="region-presets ihc-only" aria-label="Physical area presets">
+<label>Area preset<select id="regionpreset"><option value="square1">1 mm² square</option><option value="circle1">1 mm² circle</option><option value="circle20">20× field circle</option><option value="circle40">40× field circle</option></select></label>
+<label id="regiondiameterwrap" hidden>Circle diameter (mm)<input id="regiondiameter" type="number" min="0.01" max="50" step="0.01" value="1.10"></label>
+<button id="regionpresetplace" disabled>Place on slide</button><button id="regionpresetcancel" hidden>Cancel placement</button>
+<p id="regionpresethint" class="hint">Open a calibrated slide to place a physical area.</p></div>
+<div id="lmTools" class="local-only"><button id="lmPan">Pan / zoom</button><button id="lmPolygon">Draw polygon</button><button id="lmFinish" hidden>Finish &amp; save</button><button id="lmUndo" hidden>Undo point</button><button id="lmFit">Fit slide</button><span id="lmViewMessage"></span></div><div id="viewer"><div id="empty"><div class="slide-icon">▧</div><h3>Start with the whole slide</h3><p>Open an SVS, MRXS, NDPI or other supported WSI.<br>Opening a slide starts no tissue detection or analysis.</p><span>WSI → exhaustive grid → model comparison</span></div></div>
+<div class="viewer-toolbar"><button id="ihcviewerpan" class="ihc-only" title="Stop polygon drawing and drag to pan; Esc also stops drawing">Pan / zoom</button><span id="geometry">Original slide-pixel coordinates</span><span>Scroll to zoom · Drag to pan</span><div><button id="zoomout" title="Zoom out">−</button><button id="zoomin" title="Zoom in">+</button><button id="home" title="Fit slide">Fit</button></div></div>
+</div>
+<details class="mask-panel"><summary>Tissue boundary <span class="hint">· detect only when needed</span></summary><section aria-label="Tissue mask editor">
+<div class="mask-heading"><strong>Tissue mask</strong><span id="maskstatus">Click Detect tissue when needed</span></div>
+<div class="mask-options"><label class="check"><input id="usemask" type="checkbox" checked> Prepare only reviewed tissue mask</label><label class="check"><input id="showmask" type="checkbox" checked> Show green mask</label></div>
+<div class="mask-tools"><button id="maskpan" class="secondary active-tool" disabled>Pan / zoom</button><button id="maskinclude" class="secondary" disabled>+ Paint tissue</button><button id="maskexclude" class="secondary" disabled>− Erase</button><label>Brush <input id="maskradius" type="range" min="4" max="60" value="16" aria-label="Mask brush radius"></label><button id="maskundo" class="secondary" disabled>Undo stroke</button></div>
+<div class="mask-actions"><button id="masksave" class="primary" disabled>Save reviewed mask</button><button id="maskreset" class="text-button" disabled>Detect tissue</button></div>
+<p class="hint he-only">Fields touching green areas enter the batch preview. Check coverage, paint missing tissue and erase unwanted borders.</p>
+<p class="hint local-only">Reviewed tissue retains detections centred inside the saved green mask. Check pale fragments and borders. Other modes ignore this mask.</p>
+<p class="hint ihc-only">Review the green boundary, paint missing tissue and erase unwanted borders before saving.</p>
+</section>
+</details><div class="overlay-controls he-only"><label class="check"><input id="showgrid" type="checkbox"> Retained grid</label><label class="check"><input id="showrejected" type="checkbox"> Excluded tiles</label><select id="overlaymodel"><option value="">No model annotations</option></select><select id="overlaystage"><option value="final">Final evidence</option><option value="all">All regional evidence</option></select></div>
+<details id="regionpanel" class="region-workspace"><summary class="mask-heading"><h2>Regions & measurements</h2><span id="regionstatus">Open an image to draw regions</span></summary>
+<div class="mask-tools"><button id="regiondraw">Draw area</button><button id="regionfinish">Finish polygon</button><button id="regionundo">Undo vertex</button><button id="regionviewport">Use visible rectangle</button><button id="regionedit">Move vertices</button><button id="regionpan">Done / pan</button></div>
+<div class="region-form"><div><label for="regionlist">Selected region</label><select id="regionlist"><option value="">No regions</option></select></div><div><label for="regionname">Name</label><input id="regionname" value="Region"></div><div><label for="regionkind">Type</label><select id="regionkind"><option value="normal">Normal</option><option value="tumour">Tumour</option><option value="hotspot">Hotspot</option><option value="tissue">Tissue boundary (denominator)</option><option value="exclusion">Exclude from measurements</option><option value="artifact">Artifact (label only)</option></select></div></div>
+<div class="mask-tools"><button id="regionsave" class="primary">Save regions & reference</button><button id="regiondelete">Delete selected</button><button id="regionreload">Reload saved</button><a id="regionexport" class="secondary disabled">Export reviewed regions</a></div>
+<p id="regionmeasure" class="hint">Draw a tumour polygon to measure its area. Draw a tissue-boundary polygon to define the percentage denominator. Exclusions are subtracted; overlaps are counted once.</p>
+<details><summary>Pathologist reference — never sent to models</summary><label for="referencedx">Reference diagnosis</label><input id="referencedx" maxlength="2000"><label for="referencenote">Evidence / source of reference diagnosis</label><textarea id="referencenote" maxlength="4000"></textarea><p class="hint">Saved separately from analysis inputs. Corrections do not overwrite model reports. Included only in the reviewed-region export.</p></details>
+</details>
+<details id="coveragepanel" class="context-workspace he-only"><summary class="mask-heading"><h2>Coverage &amp; scale comparison</h2><span>Saved evidence by field</span></summary>
+<p class="hint">Green: completed · Red: failed · Amber: in progress · Gray: pending. Counts refer to saved responses, not confirmed model attention. Excluded tissue is outside the analysis; use Excluded tiles or the reviewed mask to inspect exclusions.</p>
+<div class="mask-tools"><label>Model <select id="coveragemodel"></select></label><label>Scale <select id="coveragepass"><option value="primary">Primary</option><option value="architecture">Architecture</option></select></label><label><input type="checkbox" id="coverageenabled"> Show coverage map / click fields</label><button id="coveragerefresh">Refresh coverage</button></div>
+<p id="coveragenote" class="hint">Prepare or load a run to inspect coverage.</p><div id="scalecomparison"></div>
+<label>Batch <select id="coveragebatch"></select></label><button id="coverageinspect">Inspect selected batch</button><div id="coverageevidence"></div></details>
+<details class="context-workspace he-only"><summary class="mask-heading"><h2>Context comparison</h2><span>Same location · different views</span></summary><p class="hint">The center of the selected region's bounding box anchors every view. Context fields can extend outside the polygon. Preview all inputs before running; selection is not whole-slide coverage.</p>
+<div class="context-options"><label><input type="checkbox" name="contextcondition" value="native" checked> Native detail only</label><label><input type="checkbox" name="contextcondition" value="500" checked> 500 µm only</label><label><input type="checkbox" name="contextcondition" value="1000"> 1000 µm only</label><label><input type="checkbox" name="contextcondition" value="500_native"> 500 µm + native detail</label><label><input type="checkbox" name="contextcondition" value="1000_native"> 1000 µm + native detail</label><label><input type="checkbox" name="contextcondition" value="overview_1000_native" checked> Overview + 1000 µm + detail</label><label><input type="checkbox" name="contextcondition" value="region"> Selected region bounding box</label></div>
+<div class="mask-tools"><button id="contextpreview">Prepare exact comparison preview</button><button id="contextrun" class="primary" disabled>Run / resume previewed comparison</button><button id="contextcancel" disabled>Cancel comparison</button></div>
+<label for="contextbudget">Attempt cap per model per condition (including retries)</label><input id="contextbudget" type="number" min="2" max="1000" value="20"><label for="contexthistory">Saved comparisons</label><select id="contexthistory"><option value="">Select comparison…</option></select><p id="contextstatus" class="hint">Each condition uses 2 planned calls per model: image assessment and report synthesis. Model choices and concurrency come from Compare models.</p><div id="contextimages" class="preview-images"></div><div id="contextresults"></div>
+</details>
+<section class="preview-panel he-only" aria-label="Exact model input preview"><div class="mask-heading"><h2>Batch preview</h2><span id="previewstatus">Preview proposed fields before preparation</span></div><div class="mask-tools"><button id="previewarchitecture">Preview second pass</button><button id="previewprev">← Previous batch</button><button id="previewnext">Next batch →</button><button id="repairbatches">Repair oversized batches (new run)</button><button id="previewsaved">Preview prepared batch</button><a id="exporttiles" class="secondary disabled">Export prepared tiles ZIP</a></div><p id="previewsummary" class="hint">Green footprints show architecture; orange footprints show sampled native detail. Click an image to inspect its full encoded size.</p><div id="previewimages" class="preview-images"></div></section>
+
+<div class="comparison-head he-only"><div><span class="eyebrow">EVIDENCE, SIDE BY SIDE</span><h2>Model reads</h2></div><span id="agreement" class="badge">AWAITING ANALYSIS</span></div>
+<details class="evidence-audit he-only"><summary>Inspect saved stage evidence</summary><button id="loadevidence">Load batch and synthesis reports for current run</button><div id="evidencestages"></div></details><div id="reads" class="reads he-only"><div class="read-empty">Diagnoses, explanations and clickable evidence will appear here.<br>Annotations mark cited tiles; they are not lesion segmentations.</div></div>
+</section>
+
+<aside class="local-only lm-right">
+<div class="lm-head"><h2>Results</h2><button class="lm-link" id="lmLocate" hidden>Fit run</button><button class="lm-link" id="lmClear" hidden>New view</button></div>
+<p id="lmResultName" class="lm-note">Select a model and preview a field to review individual detections.</p>
+<div id="lmMetrics" hidden>
+<div class="lm-sum"><span id="lmCount">0</span><span id="lmCountLabel">detections</span></div>
+<div id="lmBar"></div></div>
+<div id="lmLabels"></div>
+<p id="lmExclusions" class="lm-note"></p>
+<div id="lmEdit" hidden>
+<div class="lm-head"><h3 id="lmPointTitle">Review detection</h3><button class="lm-link" aria-label="Close detection" id="lmDeselect">Close</button></div>
+<p id="lmPointInfo" class="lm-note"></p><label for="lmClass">Reviewed label</label><select id="lmClass"></select>
+<div class="lm-row"><button id="lmSave" class="primary">Save</button><button id="lmDrop" class="secondary">Exclude</button>
+<button class="lm-link" id="lmRestore">Reset</button></div>
+</div>
+<div class="lm-rule"></div>
+<div class="lm-head"><h2>Overlay</h2><label class="lm-toggle"><input id="lmVisible" type="checkbox" checked>Show</label></div>
+<div class="lm-seg" role="group" aria-label="Overlay style"><button id="lmDots" aria-pressed="true">Detections</button><button id="lmHeat" aria-pressed="false">Density</button></div>
+<div class="lm-head"><label for="lmScore">Minimum score</label><output id="lmScoreVal" for="lmScore">0.00</output></div>
+<input type="range" min="0" max="1" step=".01" id="lmScore" value="0">
+<div class="lm-head"><label for="lmAlpha">Opacity</label><output id="lmAlphaVal" for="lmAlpha">85%</output></div>
+<input type="range" min="0" max="100" step="5" id="lmAlpha" value="85">
+<label class="lm-toggle"><input type="checkbox" id="lmShowExcluded">Show excluded detections</label>
+<p class="lm-note">Display filters leave run totals and exports unchanged.</p>
+<div class="lm-rule"></div>
+<h2>Export run</h2><div class="lm-exports">
+<a id="lmCSV" class="secondary disabled" download>CSV ↓</a><a id="lmGeo" class="secondary disabled" download>GeoJSON ↓</a>
+</div>
+<p class="lm-note">Includes model predictions, corrections and exclusions. Research use only.</p>
+</aside>
+<aside id="ihcside" class="ihc-side ihc-only" aria-label="Analyzed areas and cell review">
+<h2>Analyzed areas</h2><p class="hint">The slide stays visible. Choose a saved field to locate it and review its masks.</p>
+<label class="check"><input id="ihcareabounds" type="checkbox" checked> Show analyzed field boundaries</label>
+<details class="ihc-area-browser" open><summary>Saved fields in this run</summary><p id="ihcareastatus" class="hint">Preview a counting area to begin.</p><div id="ihcarealist"></div><div class="ihc-area-paging"><button id="ihcareaprev" disabled>← Previous</button><button id="ihcareanext" disabled>Next →</button></div></details>
+<section id="ihcpanel" class="ihc-panel ihc-only"><div id="ihcreviewpanel" hidden><div class="mask-tools"><label>Field<select id="ihcfields"></select></label><button id="ihcinspect">Open selected field</button><button id="ihcfly">Locate on slide</button><label>Mask layer<select id="ihclayer"><option value="combined">Nuclei + positive stain</option><option value="nuclei">All nucleus instances</option><option value="negative">Negative nuclei only</option><option value="stain">Positive stain only · hides negatives</option><option value="compartment">Measurement compartment</option></select></label><label><input id="ihcmasks" type="checkbox" checked> Show cell masks</label><label><input id="ihcslideoverlay" type="checkbox"> Overlay this field on slide</label></div><p id="ihclayerhint" class="hint"></p><div id="ihccanvaswrap" hidden><p id="ihcfieldinfo" class="hint"></p><div class="ihc-legend"><span style="color:#4385e0">● 0 / negative</span><span style="color:#b58a00">● 1 / weak</span><span style="color:#d36a16">● 2 / moderate</span><span style="color:#dc3753">● 3 / strong</span><span>Colours show measured intensity classes. Membrane completeness is assessed separately. The summary covers the selected area or hotspot, not necessarily the whole slide.</span></div><label>Preview display (does not change analysis)<select id="ihczoom"><option value="fit">Fit to panel</option><option value="1">100% · one screen pixel per analysis pixel</option><option value="2">200%</option></select></label><div class="ihc-canvas-scroll"><canvas id="ihccanvas" aria-label="IHC field and clickable nucleus masks"></canvas></div><p id="ihccellnote" class="hint"></p><details class="ihc-corrections"><summary>Correct selected cell / stain mask</summary><div class="mask-tools"><label>Reviewed intensity<select id="ihcclass"><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label><label id="ihccompletewrap" hidden>Membrane completeness<select id="ihccomplete"><option value="unknown">Not assessable</option><option value="true">Complete</option><option value="false">Incomplete</option></select></label><label><input id="ihcexclude" type="checkbox"> Exclude this cell</label><label>Correction note<input id="ihccorrectionnote" maxlength="500"></label><button id="ihccorrect" disabled>Save cell correction</button></div><div class="mask-tools"><label>Mask editing<select id="ihcmaskmode"><option value="inspect">Inspect / select nucleus</option><option value="paint">Paint positive stain</option><option value="erase">Erase positive stain</option></select></label><label>Brush radius (analysis pixels)<input id="ihcbrush" type="number" min="1" max="50" value="4"></label><button id="ihcsavemask" disabled>Save mask edits &amp; recalculate</button><button id="ihcdiscardmask" disabled>Discard brush edits</button><button id="ihcresetmask" disabled>Reset selected cell mask</button></div><p id="ihcmasknote" class="hint"></p></details></div></div><details><summary>Pathologist review</summary><div class="mask-tools"><label id="ihcscorewrap" hidden>Reviewed HER2 score<select id="ihcscore"><option value="">Not assigned</option><option value="0">0</option><option value="0+">0+ · faint staining ≤10%</option><option value="1+">1+</option><option value="2+">2+ · ISH assessment required</option><option value="3+">3+</option></select></label><label class="ihc-wide">Review note<textarea id="ihcreviewnote" rows="2" maxlength="2000"></textarea></label><button id="ihcsavereview" disabled>Save review</button></div></details><div class="mask-tools"><label class="ihc-wide">Saved IHC results — all slides<select id="ihchistory"><option value="">Saved IHC results…</option></select></label><a id="ihcexport" class="secondary disabled">Export masks + cells + results ZIP</a></div></section>
+</aside>
+<aside class="models-panel he-only"><div class="section-heading"><span class="number">02</span><h2>Compare models</h2></div><p class="hint">Add exact image-capable model IDs from your provider account. Multiple models per provider are supported.</p><button id="fetchmodels" class="secondary full">Refresh OpenAI model list</button><p class="hint" id="modelnote">Choose an account model or type its ID. Image support must be checked separately.</p><datalist id="accountmodels"></datalist><div id="models"></div><button id="addmodel" class="secondary full">+ Add model</button>
+<div class="rule"></div><div class="stat"><span>Coverage mode</span><strong>Exhaustive</strong></div><div class="stat"><span>Image input</span><strong>Identical bytes</strong></div><div class="stat"><span>Selection</span><strong>Fields per fragment</strong></div><div class="stat"><span>Planned calls / model</span><strong id="callestimate">—</strong></div>
+<p class="hint">API cost depends on the selected models and slide size. Request count is shown before analysis; a currency estimate is unavailable without model pricing.</p>
+<div class="speed-options"><h3>Analysis speed</h3>
+<label><input id="parallel" type="checkbox"> Parallel requests</label>
+<label for="concurrency">Requests at once / provider</label><select id="concurrency"><option value="2">2</option><option value="4" selected>4</option></select>
+<label><input id="reuse" type="checkbox" checked> Reuse completed batches</label>
+<p class="hint">Unchecking reuse sends completed batches again and costs more. Parallel requests keep the same images and resolution. Automatic rate-limit backoff remains enabled.</p>
+<p class="hint">Fields / request, native or lower resolution, and tissue-mask filtering are selectable in Slide &amp; protocol. Changing those requires Prepare tissue again; parallelism can change on resume.</p></div>
+<div><label for="budget">Attempt cap / model</label><input id="budget" type="number" min="1" value="500"></div><p id="budgethelp" class="hint">You can change this cap after preparation. No need to prepare again.</p>
+<button id="loadprepared" class="secondary full" hidden>Load prepared run for this image</button><button id="analyze" class="primary full" disabled>Analyze with selected models →</button><button id="cancel" class="text-button full" disabled>Cancel after current request</button>
+<a id="export" class="secondary full export disabled" href="#">Export complete run JSON ↓</a>
+<div class="research-note"><span>RESEARCH USE</span><p>Provisional model output for pathologist review. Agreement is not proof of accuracy.</p><p>Slide images, organ and any additional information or question are sent to selected providers. Files, paths and keys remain in the local backend.</p></div>
+<div id="systemstatus" class="hint"></div>
+</aside>
+</main>
+<dialog id="lmRecentModal" aria-labelledby="lmRecentTitle">
+<div class="lm-head"><h2 id="lmRecentTitle">Saved local runs</h2><button class="lm-link" id="lmRecentClose">Close ×</button></div>
+<p id="lmRecentNote" class="lm-note" role="status"></p><div id="lmRecentList"></div>
+</dialog>
+<dialog id="lmModal" aria-labelledby="lmTitle">
+<div class="lm-head"><h2 id="lmTitle">Local model library</h2><button id="lmClose" aria-label="Close library" class="lm-link">Close ×</button></div>
+<div id="lmLibrary"></div>
+<form id="lmForm">
+<div class="lm-head"><h3>Import a detector</h3></div>
+<p class="lm-note">Choose trusted, self-contained ONNX files. Files are copied to the local library and tested on a blank tile.</p>
+<label for="lmFormat">Detector format</label>
+<select id="lmFormat"><option value="softctm">SoftCTM · H&amp;E cell detection at 20×</option><option value="yolo">YOLO · raw boxes and class scores</option><option value="xyxy">XYXY · decoded boxes with score and class</option></select>
+<div id="lmSoft">
+<p class="lm-note">Use the two original files from the <a target="_blank" rel="noopener noreferrer" href="https://github.com/lely475/SoftCTM#download-pretrained-models">SoftCTM authors ↗</a>. Use the 20× detector only.</p>
+<label for="lmTissueFile">tissue_sgm.onnx</label><input id="lmTissueFile" type="file" accept=".onnx"></div>
+<label id="lmFileLabel" for="lmFile">cell_detection_20x.onnx</label><input id="lmFile" type="file" required accept=".onnx">
+<fieldset id="lmCustom" hidden disabled>
+<div class="lm-pair"><label>Name<input id="lmName" maxlength="80" required placeholder="Nuclei detector"></label>
+<label>Version<input id="lmVersion" maxlength="60" required value="1"></label></div>
+<div class="lm-pair"><label>Input side (px)<input id="lmEdge" type="number" step="1" min="128" max="2048" required value="640"></label>
+<label>Resolution (µm/px)<input id="lmMPP" type="number" step="any" min=".01" max="25" required value="0.5"></label></div>
+<label>Stain<input id="lmStain" required value="H&amp;E" maxlength="40"></label>
+<label>Class names, in output order<input required id="lmNames" placeholder="Background cell, Tumour cell"></label>
+<details><summary>RGB preprocessing</summary>
+<p class="lm-note">One float32 RGB input, NCHW layout. Each channel uses (pixel × scale − mean) / standard deviation.</p>
+<label>Scale<input id="lmScale" type="number" step="any" value="0.00392156862745098"></label>
+<div class="lm-pair"><label>Mean (RGB)<input id="lmMean" value="0, 0, 0"></label><label>Std. deviation (RGB)<input id="lmStd" value="1, 1, 1"></label></div></details>
+<p id="lmShape" class="lm-note"></p>
+</fieldset>
+<div id="lmImportStatus" role="status"></div>
+<button class="primary full" id="lmSubmit" type="submit">Check and import</button>
+</form>
+</dialog>
+<div id="message" role="status" aria-live="polite" hidden></div>
+<footer>Pathadin AI <span>Whole-slide research</span><span>GeoJSON · level-zero pixels · top-left origin</span></footer>
+</body></html>

@@ -1,0 +1,73 @@
+# Pathadin AI
+
+**Whole-slide image analysis for pathology research** · Version 5.0.0
+
+Open a digital slide, mark the tissue of interest, run a local detector and review its predictions at the original slide coordinates. Pathadin uses a Python service on your computer and a browser-based viewer.
+
+**Research use only.** Pathadin has not been clinically validated. A qualified pathologist should review the output.
+
+## Workspaces
+
+| Workspace | What you can do | Processing |
+| --- | --- | --- |
+| AI Models | Preview a field, analyse a polygon, a reviewed tissue mask or an entire slide, then inspect, correct and export detections. | Local ONNX Runtime |
+| H&E · Histology | Review tissue coverage, inspect exact model inputs, compare model responses and revisit cited fields. | Local slide preparation and optional remote analysis |
+| IHC · Cell counting | Measure DAB staining, review positive and negative nuclei and edit stain masks. | Local image processing |
+| IHC · Research study | Sample fields, freeze a protocol, collect independent readings and compare model estimates with a locked reference. | Local study files and optional remote analysis |
+
+## Quick start on Windows
+
+1. Install 64-bit Python 3.12. Download and extract [the source archive](https://github.com/geodza/Pathadin-AI/archive/refs/heads/main.zip) or clone this repository.
+2. Double-click **START PATHADIN.bat**. The first launch creates a private Python environment and installs the dependencies. Keep the console window open.
+3. The application opens at [127.0.0.1:8766](http://127.0.0.1:8766/?workspace=local). Choose **Browse files** and select a slide. If calibration is missing, enter both measured pixel spacings and reopen the image.
+4. Choose **AI Models → Manage models** to import a detector. Centre a tissue field in the viewer and select **Run preview** before starting a larger analysis.
+
+For a command-line setup, run the following commands in the repository folder.
+
+```powershell
+py -3.12 setup.py
+.\.venv\Scripts\python.exe launch.py
+```
+
+OpenSlide reads supported whole-slide files, including SVS, MRXS, NDPI and compatible pyramidal TIFFs. Keep each MRXS file together with its companion directory. Ordinary JPEG and PNG images also work. Physical measurements and local model runs require calibration.
+
+## Local detectors
+
+Model weights are distributed separately. Local inference needs no provider key.
+
+- **SoftCTM 20×** detects tumour and background cells on H&E fields. Obtain `cell_detection_20x.onnx` and `tissue_sgm.onnx` from the [authors' download section](https://github.com/lely475/SoftCTM#download-pretrained-models). Select the SoftCTM format in the model library and import both files. The app checks each file against the supported release.
+- **Custom ONNX detectors** support raw YOLO class scores and decoded XYXY boxes. Enter the class order, stain, input size, resolution and preprocessing used for training. Only import trusted, self-contained files. See the [detector guide](static/local-guide.html) for the accepted shapes.
+- **Compute devices** default to CPU on a fresh install. Compatible NVIDIA systems can use the GPU package in a separate environment. See the [CUDA setup notes](#optional-nvidia-setup).
+
+Zoom in to review individual detections or switch to the density view. Click a centre to relabel, exclude or restore a detection. The score filter changes visibility only. CSV and GeoJSON retain original and reviewed labels in full-resolution slide coordinates. Pause and resume runs with the original slide and model files in place.
+
+## Optional NVIDIA setup
+
+On a Windows system with a compatible NVIDIA driver, the following commands create a separate environment with the GPU build of ONNX Runtime. Run them from the repository root in PowerShell.
+
+```powershell
+py -3.12 -m venv .venv-gpu
+Get-Content requirements.lock.txt | Where-Object { $_ -notmatch '^onnxruntime==' } | Set-Content -Encoding ascii .venv-gpu\base.txt
+.\.venv-gpu\Scripts\python.exe -m pip install -r .venv-gpu\base.txt
+.\.venv-gpu\Scripts\python.exe -m pip install "onnxruntime-gpu[cuda,cudnn]==1.32.0" "nvidia-cublas~=13.0"
+.\.venv-gpu\Scripts\python.exe launch.py
+```
+
+The device selector offers CUDA after a successful runtime check. Consult the [ONNX Runtime CUDA documentation](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html) for driver and library compatibility. The standard Windows launcher continues to use the CPU environment.
+
+## Data handling
+
+- Slide paths, annotations, imported models and run records are stored in `data/` by default. Change the location with `PATHADINAI_DATA`. Keep that directory private.
+- The local detector and IHC counting workspaces process images on this computer. Remote analysis sends selected slide-derived images and context to the providers you configure. Use only material you are authorised to send. Provider charges may apply.
+- To enable remote analysis, copy `.env.example` to `.env`, enter your own keys and model IDs, then restart. Keep keys, slide files, study packages and exports out of version control.
+
+## Guides and checks
+
+- [Local model guide](static/local-guide.html) · [IHC counting](IHC%20-%20START%20HERE.txt) · [IHC study](IHC%20STUDY%20-%20START%20HERE.txt) · [Folder analysis](FOLDER%20ANALYSIS%20-%20START%20HERE.txt)
+- Open **OPEN MANUAL.bat** for the formatted local guide. Run `python -m unittest discover -s tests -q` in the installed environment for automated software checks. These checks do not measure clinical accuracy.
+
+## Acknowledgements
+
+Pathadin uses [OpenSlide](https://openslide.org/) for slide access and [OpenSeadragon](https://openseadragon.github.io/) for viewing. The viewer's [licence](static/vendor/LICENSE-OpenSeadragon.txt) is included.
+
+The 20× integration adapts the [SoftCTM](https://github.com/lely475/SoftCTM) workflow by Lydia Anette Schoenpflug and Viktor Hendrik Koelzer. Pathadin processes overlapping tiles independently and retains detections according to the tile containing their centres. The authors' reference implementation averages overlapping probability maps, so results may differ at tile boundaries. See the [upstream licence](LICENSE-SoftCTM.txt) and [OCELOT dataset description](https://lunit-io.github.io/research/ocelot_dataset/).

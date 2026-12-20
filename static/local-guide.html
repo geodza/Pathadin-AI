@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pathadin AI 5 · Local models</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7f6;color:#183833;font:16px/1.6 "Segoe UI",sans-serif}main{max-width:950px;margin:auto;padding:45px clamp(20px,5vw,58px) 65px;background:white}header{display:flex;justify-content:space-between;font-size:13px;font-weight:650;color:#37685d;padding-bottom:22px;border-bottom:1px solid #dfe9e5}h1{font-size:clamp(30px,5vw,44px);line-height:1.15;letter-spacing:-.04em;margin:28px 0 16px}h2{font-size:23px;margin:32px 0 9px;letter-spacing:-.025em}strong,a{color:#12574c}a{text-underline-offset:3px}ol{padding-left:22px}li{margin:0 0 11px}figure{margin:0}figure img{display:block;width:100%;border-radius:8px}figcaption,small{font-size:13px;line-height:1.45;color:#496862;display:block;margin:10px 0}section{margin-top:22px}section h2{margin-top:0}aside{background:#edf5f2;padding:14px 18px;border-left:3px solid #26806b;font-size:14px}table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;vertical-align:top;padding:11px 9px;border-bottom:1px solid #dfe9e5}th{width:24%;font-weight:600}code{background:#f1f5f4;border-radius:4px;padding:2px 4px;overflow-wrap:anywhere;font-size:14px}summary{cursor:pointer;color:#14584e;font-weight:600}details{border-block:1px solid #dae7e2;padding:16px 0;margin-top:22px}footer{margin-top:30px;color:#57746d;font-size:13px}@media(max-width:675px){section{display:block}figure{max-width:360px;margin:auto}td,th{padding:9px 5px}main{padding-top:25px}}@media print{main{padding:0}figure,table,li{break-inside:avoid}}
+</style></head>
+<body><main>
+<header><span>Pathadin AI &nbsp; / &nbsp; 5.0</span><span>AI Models &nbsp; · &nbsp; Research use</span></header>
+<h1>Run a detector on a slide</h1>
+<p>Start with one field to check scale, cell positions and labels. The <strong>AI Models</strong> workspace processes images on your computer. It does not use a model provider or require an API key.</p>
+<section><div>
+<h2>First preview</h2>
+<ol>
+<li>Double-click <strong>START PATHADIN.bat</strong> inside the app folder. Leave the console open.</li>
+<li>Open an H&amp;E slide. If calibration is missing, enter the measured horizontal and vertical µm/px values and reopen the slide.</li>
+<li>Import the <a href="#weights">two required model files</a>. Choose <strong>SoftCTM 20×</strong> and a listed device. The first run may take longer while the device starts.</li>
+<li>Pan to place tissue inside the dashed square and select <strong>Run preview</strong>. Scroll to zoom. Use <strong>Fit run</strong> to return to the analysed field.</li>
+</ol></div>
+
+</section>
+<h2>Choose an area</h2>
+<table>
+<tr><th>Centre field</th><td>Run a single tile at the model's resolution. SoftCTM uses 1,024 × 1,024 pixels at 0.5 µm/px, covering 512 µm per side on a sufficiently large slide.</td></tr>
+<tr><th>Saved polygon</th><td>Choose a saved area or click <strong>Draw polygon</strong>, mark vertices, then <strong>Finish &amp; save</strong>. Use the regions panel to edit or rename it. Esc cancels an unfinished polygon.</td></tr>
+<tr><th>Reviewed tissue</th><td>Open <strong>Review tissue mask</strong>, detect tissue, inspect and adjust the boundary, then save. Only detections centred inside the mask count. Pale tissue may be missed.</td></tr>
+<tr><th>Entire slide</th><td>Process the entire image, including blank glass. This can take much longer. Use <strong>Pause after this tile</strong> to keep a checkpoint.</td></tr>
+</table>
+<p>All modes respect saved artifact and exclusion polygons. Runs retain the settings in effect when they started. Use <strong>Reopen saved run</strong> after restarting. Keep the original file and any slide sidecars in place.</p>
+<h2>Review and export</h2>
+<ul>
+<li>Switch between <strong>Detections</strong> and <strong>Density</strong>. Dense areas switch to a summary above 5,000 visible points. Zoom in to review individual cells. A bin's colour indicates its most common visible class. Darkness indicates relative count in the current view.</li>
+<li>Click the centre of a marker to review it. Change the class and press <strong>Save</strong>, or choose <strong>Exclude</strong>. Turn on excluded detections to include a point again. <strong>Reset</strong> restores its original class and inclusion.</li>
+<li><strong>Minimum score</strong>, class checkboxes and opacity affect the overlay only. The score is a model output, with no established clinical calibration. Totals reflect all retained detections after review. <strong>New view</strong> hides this result while preserving it in history.</li>
+<li>Export CSV or GeoJSON for the full run. Each row or point carries the original and reviewed labels, exclusion flag and score. Coordinates use full-resolution slide pixels from the top left. Partial runs are marked with their progress.</li>
+</ul>
+<aside>Research prototype. SoftCTM estimates individual cell classes in H&amp;E images. It does not identify a cancer subtype or establish a case diagnosis. Review on representative slides and compare against independent expert annotations before drawing conclusions. Upsampling cannot recover missing detail.</aside>
+<h2>Bring your own detector</h2>
+<p>Use <strong>Manage models</strong> and choose an ONNX detector format. Enter the exact class order, tile size, stain, resolution and training preprocessing. Imported files are copied to the local library. A blank-tile check verifies compatibility. It cannot verify your class names, physical scale or accuracy.</p>
+<table>
+<tr><th>YOLO</th><td>Raw detections, four centre and size channels followed by one score per class, with no separate objectness channel. The output can have shape [1, 4+C, N] or [1, N, 4+C].</td></tr>
+<tr><th>XYXY</th><td>Decoded rows [left, top, right, bottom, score, class] with zero-based class IDs. Use [N, 6] or [1, N, 6].</td></tr>
+</table>
+<p>Both use pixel coordinates and one square, float32 RGB input in NCHW order. Normalization uses <code>(pixel × scale − mean) / std</code>. Custom detectors use a 0.05 score floor and per-class non-maximum suppression at 0.50 IoU. Only import trusted, self-contained files up to 1 GiB. Classifier, segmentation and arbitrary PyTorch checkpoints require separate adapters.</p>
+<details open id="weights"><summary>Installing SoftCTM</summary>
+<p>The repository contains application code. Download the model files from the authors separately. Extract the project into a new folder, install 64-bit Python 3.12 and launch <strong>START PATHADIN.bat</strong>. The first launch installs CPU dependencies. Use <a href="https://github.com/lely475/SoftCTM#download-pretrained-models">the authors’ release</a> to obtain <code>cell_detection_20x.onnx</code> and <code>tissue_sgm.onnx</code>. Select the SoftCTM format and import both. Pathadin checks the original file hashes before loading them.</p>
+<p>The local application stores slides' paths, annotations, detector files and run records under <code>data</code>. Keep this folder private. Back up the entire folder with the application stopped. Separate remote H&amp;E and study workflows can send images to configured providers when requested.</p>
+</details>
+<footer>SoftCTM by Lydia Anette Schoenpflug and Viktor Hendrik Koelzer · <a href="https://github.com/lely475/SoftCTM">Source and model documentation</a> · <a href="https://lunit-io.github.io/research/ocelot_dataset/">OCELOT dataset</a>. Pathadin processes overlapping tiles independently and retains detections by their centres. Tile-edge results can differ from the original pipeline, which averages overlapping probability maps.</footer>
+</main></body></html>

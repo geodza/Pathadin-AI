@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pathadin · Independent IHC reading</title><link rel="stylesheet" href="/static/study.css"><script defer src="/static/study-reader.js"></script></head><body>
+<!-- STUDY_PACKET -->
+<header><h1>Independent IHC reading</h1><span id="reader-badge" class="badge">Blind reader workspace</span><button id="export-answers">Export answers / backup</button></header>
+<div id="reader-message" class="status" role="status" aria-live="polite">Loading assigned fields…</div>
+<section id="reader-login" class="narrow" hidden><label>Study ID<input id="login-study"></label><label>Reader access key<input id="login-key" type="password"></label><button id="login">Open assigned fields</button></section>
+<main id="reader-workspace" class="reader-main" hidden>
+<section class="reader-view"><div class="row reader-tools"><strong id="field-title"></strong><button id="previous">Previous</button><button id="next">Next</button><button id="fit">Fit image</button><button id="zoom-in">+</button><button id="zoom-out">−</button></div>
+<div class="toolbar" id="point-tools"><button data-mode="pan" aria-pressed="true">Pan</button><button data-mode="negative">0 · Negative</button><button data-mode="weak">1 · Weak / positive</button><button data-mode="moderate">2 · Moderate</button><button data-mode="strong">3 · Strong</button><button data-mode="exclude">X · Non-target</button><button data-mode="erase">Erase point</button><button id="undo">Undo</button></div>
+<div class="canvas-wrap" id="canvas-wrap"><canvas id="reader-canvas" aria-label="Study image. Pan by dragging; click in a cell-marking mode to add a nucleus point."></canvas></div>
+<div class="toolbar"><label><input type="checkbox" id="show-points" checked> Show manual points</label><span id="scale-label"></span></div>
+<p class="hint">Wheel inside the image: zoom. Drag: pan. Click a nucleus in a marking mode: add or change its class. Mark every target nucleus, including negative ones. Use Pan or Esc to navigate. No automatic cell detections are shown.</p>
+</section>
+<section id="reader-controls"><h2 id="marker-title"></h2><div id="counts" class="count"></div><p id="reading-state"></p>
+<label>Assessability<select id="assessability"><option value="assessed">Assessable</option><option value="unable_to_assess">Unable to assess</option></select></label>
+<div id="nuclear-form"><label><input type="checkbox" id="all-counted"> I marked ALL eligible tumour nuclei in this field, positive and negative.</label><p class="hint">Non-target points do not enter the denominator. For Ki-67, any positive label counts as positive; intensity is not scored.</p></div>
+<div id="her2-form" hidden><label>HER2 field category<select id="her2-category"><option value="">Choose…</option><option>0</option><option>0+</option><option>1+</option><option>2+</option><option>3+</option></select></label><label>Membrane intensity, completeness and extent<textarea id="membrane-pattern"></textarea></label></div>
+<label>Notes / inability to assess / adjudication rationale<textarea id="reader-note"></textarea></label>
+<div class="toolbar"><button id="save-draft">Save draft</button><button id="lock-reading" class="primary">Lock this reading</button></div>
+<details id="adjudication" hidden><summary>Independent readings (adjudicator only)</summary><div id="independent-readings"></div></details>
+<details><summary>Frozen assessment instructions</summary><div class="reader-notes"><p id="reader-instructions"></p><p id="rubric"></p></div></details>
+<details><summary>Assigned fields</summary><div id="assigned-fields" class="read-fields"></div></details>
+<details><summary>Restore an answers backup</summary><label>Your reader JSON<input id="restore-answers" type="file" accept=".json"></label><p>Restore only a backup from this study and reader. Locked readings cannot be edited.</p></details>
+</section></main></body></html>

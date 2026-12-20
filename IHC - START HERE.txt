@@ -1,0 +1,103 @@
+PATHADIN AI 5.0.0 — SLIDE AND CELL REVIEW TOGETHER
+
+1. START THE NEW VERSION
+Close the previous Pathadin application. Extract the source ZIP into a new folder. Open the extracted project folder and double-click START PATHADIN.bat. Use 64-bit Python 3.12 or 3.13; first-time setup needs internet access. Keep the text window open.
+
+Do not copy an old .venv. To keep results, copy your old data folder while both versions are closed. Keep .env private. IHC does not need an API key. H&E model analysis still needs your own provider key.
+
+If an old interface appears, close the old server, launch from the new folder and press Ctrl+F5 in the browser. Check that the header says Version 5.0.0. Existing full-area runs from 4.3.2 or later can still be reviewed and resumed. An older 1,000-cell hotspot result remains readable, but it cannot become a full-area result without a new preview and count. The app labels these archived limited samples and blocks their limited-plan resume. Keep the old result for comparison. Results from older detection algorithms remain readable; follow their recount notice to create new masks without mixing algorithms. No H&E preparation is needed for IHC counting.
+
+2. CHOOSE H&E OR IHC
+Use the tabs at the top: H&E · Histology or IHC · Cell counting. Each tab remembers its own opened slide during the session. The IHC tab hides LLM models, image batching and report synthesis. Regions are stored per slide.
+
+The slides are separate. Alignment and transfer of regions between H&E and IHC are not included in this version.
+
+Opening a slide starts no tissue detection. Expand Tissue boundary and click Detect tissue when you need a mask. An existing saved mask can be loaded without detecting it again. Explicit folder preflight still generates masks when requested.
+
+Polygon vertices appear only in Move vertices mode. They stay eight screen pixels wide as you zoom. Done / pan hides the handles.
+
+3. AUTOMATIC IHC — THE SHORT ROUTE
+Open the IHC tab, open the stained image, enter the Marker on this slide. Organ is optional context; leave it blank or describe the site in your own words. Any marker name is accepted; use the marker on that particular image. A comma-separated marker library remains under Advanced settings. Each image represents one DAB stain. Enter one marker in this field; upper- and lower-case names are accepted. Empty names are highlighted before preview; the comma-separated marker library remains under Advanced settings.
+
+Leave Automatic selected. Choose the counting area: the whole image, saved tumour regions, one saved area, or a reviewed tissue mask. Check Staining location: Nuclear, Membrane or Cytoplasm. Unknown markers need a suitable compartment selected by you.
+
+Click 1. Preview selected area. This is the explicit action that examines tissue and proposes the counting plan. The app shows the available rule, the proposed field and actual cell/stain masks. The slide stays in the centre and the cell review appears in the right panel. On narrow windows the review panel moves below the slide. Slide only hides the cell review; Slide + cell review restores it.
+
+If the preview is suitable, click 2. Count / resume. Stop after current field keeps completed work. Return to the IHC tab to view progress if you switch to H&E. No LLM requests are made for IHC.
+
+4. WHAT AUTOMATIC CHOOSES
+Implemented rule matches are currently limited to invasive breast carcinoma with ER, PR or HER2. ER/PR interpretation uses the ASCO/CAP 2020 criteria; HER2 reporting uses the September 2026 breast template, including the distinction between 0 and 0+ candidate patterns. The rule source is linked in the interface. The image algorithm itself is not CAP-validated or certified.
+
+For these matches, all cells in the chosen counting area are scheduled. The software does not substitute a strongest-field-only sample for the intended overall assessment. Check the carcinoma population and controls. The confirmation checkbox can be saved after counting to update interpretation without counting again. A generic whole-tissue polygon does not automatically separate carcinoma from stroma or lymphocytes.
+
+For every marker, all detected positive AND negative cells in the chosen area are counted. There is no 1,000-cell cap and no automatic move to a stronger-staining or random area. A drawn polygon or physical preset defines the counting boundary. Cells outside it and explicitly excluded cells are not included.
+
+If no scoring rule can be suggested, the app reports generic measurements. Organ spelling does not block counting. A recognised marker/organ combination may suggest a rule; Manual mode lets you choose an appropriate marker rule under Advanced settings even if the Organ field is blank or phrased differently. Clinical interpretation still requires the applicable population/control confirmation.
+
+Preview counts one field to let you check the masks. It is labelled partial if the area spans several fields. Click 2. Count / resume to process every planned field. Large areas are split into fields at the chosen resolution; the total is pooled across fields. A run stops early only if cancelled or an error occurs, and is then labelled partial rather than a complete area result.
+
+5. MANUAL IHC — CHOOSE THE AREA YOURSELF
+Select Manual and click Draw counting area. Click the polygon corners on the slide and click Finish polygon. In IHC, the new area is saved and selected for counting automatically. You may also choose a previously saved area.
+
+Click 1. Preview selected area, review the masks, then click 2. Count / resume. Manual mode counts all detected cells in that selected area. It does not automatically move to a different hotspot. To edit an existing area, expand Regions & measurements, choose Move vertices, move the small handles and save the changes before a new preview.
+
+Advanced settings contains resolution, field size, staining thresholds, scoring-rule selection and per-marker saved settings. Native resolution remains the default. Measured MPP or nominal 5x/10x/20x/40x is optional when calibration/metadata is available. Field size and resolution are independent. Very large fields are subdivided without changing the analysis resolution.
+
+Lower magnification can lose small nuclei. For uncalibrated JPEG/PNG images use source pixels; do not invent a physical scale. Settings saved with physical morphology units are not silently applied to pixel-only images.
+
+6. REVIEW AND CORRECT MASKS
+Preview, counting and cell review return the slide to navigation mode. Drag inside the slide to pan and use the wheel to zoom. If you begin a polygon, click Finish polygon when done. Pan / zoom above the slide or Esc cancels an unfinished outline and restores navigation; saved regions stay in place. An unfinished polygon must be finished or cancelled before starting a counting plan. Preset areas are available only in the IHC tab.
+
+The Analyzed areas panel lists completed fields with a thumbnail and negative/positive counts. Click a card to open its saved masks and locate that field on the slide. Locate on slide returns to the selected field if you have panned away. The selected field has an orange boundary; other completed fields have green boundaries. Show analyzed field boundaries toggles the other outlines. These navigation actions do not count again.
+
+The list has eight fields per page. Use Previous / Next to browse. The main slide still pans and zooms normally; the field preview has its own Fit / 100% / 200% display scale. Overlay this field on slide optionally shows its masks over the original slide.
+
+Expand Correct selected cell / stain mask to expose correction tools. Save or discard brush edits before selecting a different field.
+
+Cell review has layers for all nucleus instances, Negative nuclei only, positive-stain pixels and the measurement compartment. Blue contours show counted negative nuclei. The Positive stain only layer intentionally hides negatives; changing the layer never changes the counts. Toggle masks to compare against the original image. Fit / 100% / 200% changes display only. The nucleus colour represents intensity class 0–3, not a per-cell HER2 clinical score.
+
+Stop counting before editing. Click a nucleus, then correct its intensity, membrane completeness, or exclusion and save. Paint positive stain / Erase positive stain edits pixels inside that object's fixed measurement compartment. Save mask edits & recalculate updates the measurements. Original masks and counts remain unchanged in the audit data.
+
+Saving a stain-mask edit clears the object's prior manual intensity/completeness override, so the edited mask is measured again. Exclusions and notes remain. Reset selected cell mask restores its original automatic stain pixels. Save or discard brush strokes before switching fields or tabs.
+
+Nuclei are detected automatically; membrane and cytoplasmic measurement compartments are approximate zones around nuclei. You cannot manually add, split or merge nuclei or redraw compartment boundaries in this version. Change segmentation settings and create a new preview for these errors. The software does not infer tumour-cell identity. Haematoxylin and nuclear DAB now use independent detection thresholds; candidates are merged before splitting into nuclei. DAB positivity cutoffs are applied after detection. Size filters, stain variation and touching nuclei can still cause misses or extra detections. Inspect the negative-only view against the original image before accepting the denominator.
+
+7. READ THE RESULT
+The IHC summary above the slide shows negative + positive = total counted nuclei, positive fraction and mean positive intensity. The same counts are shown for the selected field. Open Counts, original result & method for class counts, original measurements, limits and details. Original and corrected protocol estimates are retained separately. A pathologist HER2 score is entered separately; it becomes stale if reviewed counts subsequently change.
+
+Generic formulas, with N0–N3 as the counts of classes 0–3:
+Positive percentage = 100 × (N1 + N2 + N3) / all counted cells.
+Mean positive intensity = (N1 + 2×N2 + 3×N3) / positive counted cells.
+Descriptive H-score = 100 × (N1 + 2×N2 + 3×N3) / all counted cells.
+
+Fields are pooled by cell counts, not by averaging field percentages. Negative cells are included in the denominator. Explicitly excluded cells are omitted. Archived limited-sample runs retain their original sampling denominator and are labelled separately. Empty denominators produce an undefined result, not an invented negative score. Partial results are labelled. HER2 categories are not numerically averaged.
+
+Protocol outputs are preliminary scoring assistance from unvalidated digital measurements. They require appropriate cell-population, staining-control and morphology review; the app does not provide a clinical sign-out.
+
+8. SAVE, EXPORT AND VALIDATE
+Saved IHC results restores previous counts. Export masks + cells + results ZIP includes exact input images, original nucleus and stain masks, corrected stain masks, masks containing only counted objects, overlays, cells.csv, level-zero GeoJSON nucleus outlines and run.json with settings, rules and correction history.
+
+For archived hotspot runs only, run.json preserves the centre, search method, fixed selected cell IDs and sampled radius. cells.csv includes outside_hotspot_sample. Original masks retain all detected objects in processed fields; counted masks remove excluded objects and objects outside the sample.
+
+Files stay under data/ihc (or the configured PATHADINAI_DATA folder). Exports contain images and may include local paths; inspect before sharing. Share the clean software release ZIP rather than a working folder with data or keys.
+
+Only brightfield DAB/haematoxylin is supported. Other chromogens, multiplex, marker recognition from pixels and cross-slide registration are not implemented. Compare masks and counts with real pathologist-labelled images before making accuracy claims.
+
+Rule references:
+https://documents.cap.org/documents/erpgr_summaryrecommendations.pdf
+https://www.cap.org/wp-content/uploads/2026/09/Breast.Bmk_1.6.2.0.REL_CAPCP.pdf
+
+
+9. PLACE A PRESET COUNTING REGION
+In the IHC tab above the slide, choose 1 mm² square, 1 mm² circle, 20× field circle or 40× field circle. Click Place on slide, then click the centre of the area you want. The outline follows the pointer before placement. Cancel placement or press Esc to stop. The full shape must fit inside the image: it is never silently clipped to a smaller area.
+
+Physical presets need valid slide calibration (MPP, micrometres per pixel). Each slide's X and Y calibration is used separately. A 1 mm² square is 1,000 × 1,000 micrometres, whatever the scan resolution. Circles are stored as 64-vertex polygons; the 1 mm² circle is adjusted so that the saved polygon area is 1 mm². Moving its vertices afterwards changes its measured area.
+
+For 20× and 40× field circles, edit Diameter (mm) when needed. Starting diameters are 1.10 mm and 0.55 mm, based on a microscope field number of 22 mm. Magnification or slide MPP alone cannot tell the actual microscope field diameter: object-plane diameter equals field number divided by objective magnification. Check the diameter for your intended field. Your chosen preset and diameter overrides are remembered separately for each slide in this browser. The slide calibration converts the chosen physical size to source pixels automatically.
+
+The displayed diameter, area and pixel footprint let you check the size before placement. These presets set region geometry only; they do not change the IHC counting resolution or magnify the slide automatically. Native counting resolution remains the default. Missing calibration disables physical presets; use measured MPP or draw a pixel-based region instead.
+
+In IHC, placing a preset saves and selects it as a Manual counting area. Click 1. Preview selected area, inspect the masks, then 2. Count / resume. H&E has no physical preset controls; its ordinary drawing tools remain available. A preset can be edited later under Regions & measurements; editing changes the region and requires a new IHC preview to count the new area.
+
+Optical field reference:
+https://www.microscopyu.com/microscopy-basics/field-of-view

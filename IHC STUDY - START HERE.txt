@@ -1,0 +1,22 @@
+PATHADIN AI 5.0.0 — INDEPENDENT IHC STUDY
+
+For the coordinator:
+1. Start Pathadin normally. Click IHC · Research study at the top.
+2. Read IHC STUDY GUIDE.html. Start with a Pilot study.
+3. In the IHC slide tab, open each slide, draw eligible polygons and save them.
+4. In the study tab, choose those polygons, enter pseudonymous patient ID and marker, and draw random fields.
+5. Review exact images; record any exclusions and replacements before freezing.
+6. Select models and repeats, then freeze. Add at least two independent readers.
+7. Download a separate reader ZIP for each pathologist. Import their returned answers JSON.
+8. Resolve disagreements with the adjudicator, then lock the reference.
+9. Run the models; compare and export the complete study archive.
+
+For each pathologist:
+Extract the entire assigned reader ZIP and open START READING.html.
+No installation or API key is required. Keep its images folder beside the HTML.
+Mark all eligible positive AND negative tumour nuclei, or score HER2 and describe its membrane pattern.
+Lock each reading when finished. Export answers regularly as backup and return the final JSON to the coordinator.
+Do not exchange answers before independent readings are submitted.
+
+This mode does not use the local automatic cell counter to produce the expert reference.
+Results are field-level research measurements, not validated clinical case scores.

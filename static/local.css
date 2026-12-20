@@ -1,0 +1,137 @@
+/* Pathadin 5. Retain the slide as the primary working surface. */
+:root{--ink:#193533;--green:#14584e;--muted:#607673;--line:#dae4e0;--paper:#f5f8f7;--lime:#e4f2eb;--accent:#227666}
+[hidden]{display:none!important}
+body{font-family:"Segoe UI",system-ui,sans-serif}
+body:not([data-workflow=local]) .local-only,
+body[data-workflow=local] :is(.he-only,.ihc-only,#ihcsource,[for=organ],#organ,#organ+.hint,.mask-options label:has(#usemask),#reads){display:none!important}
+.top{height:56px;padding:0 22px;background:#fff}
+.brand{display:flex;align-items:center;font-size:23px;letter-spacing:-.9px;color:#193e38;font-weight:690}
+.brand svg{margin-right:9px}
+.brand>span{margin-left:4px;color:#267e6e}
+.dot{background:#33957d;box-shadow:0 0 0 3px #def1eb}
+.top-right{font-size:12px}
+.workflow-tabs{padding:0 22px;gap:21px;min-height:45px;box-shadow:0 1px 5px #25413405}
+.workflow-tabs button,.workflow-tabs a{position:relative;font-size:13px;border:0;border-bottom:3px solid transparent;border-radius:0;color:#526b65;padding:13px 3px 11px;background:transparent;line-height:20px}
+.workflow-tabs button[aria-pressed=true]{color:var(--green);background:transparent;border-color:var(--accent)}
+.workflow-tabs :is(button,a):hover,.lm-link:hover{color:#0a6753;text-decoration:underline;text-underline-offset:3px}
+#workflowhint{font-size:11.5px}
+#activity{top:46px;z-index:1010}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #278577;outline-offset:2px}
+.primary:not(:disabled):hover{background:#0b483f}
+.secondary:not(:disabled):hover{border-color:#729e91;background:#f0f7f4}
+aside{min-width:0}
+.setup{top:47px;max-height:calc(100vh - 47px)}
+body[data-workflow=local] main{grid-template-columns:clamp(253px,21vw,298px) minmax(0,1fr) clamp(248px,20vw,298px);min-height:calc(100vh - 105px);border:0}
+body[data-workflow=local] .workspace{padding:17px 19px;background:#f3f6f5}
+body[data-workflow=local] aside{padding:19px 18px;font-size:13px;scrollbar-width:thin;scrollbar-color:#b5cbc4 transparent}
+body[data-workflow=local] .setup,.lm-right{position:sticky;top:47px;align-self:start;max-height:calc(100vh - 47px);overflow:auto}
+.lm-right{border-left:1px solid var(--line)}
+body[data-workflow=local] main{background:linear-gradient(to right,#fff 0%,#fff 50%,#fff 100%)}
+body[data-workflow=local] :is(aside h2,.lm-head h2,#lmModal h3){font-size:15px;letter-spacing:-.2px;font-weight:650;line-height:1.4;margin:0}
+body[data-workflow=local] :is(button,select,input,.secondary){font-size:13px;line-height:1.4}
+body[data-workflow=local] :is(select,input){border-color:#cddbd6;border-radius:6px;padding:8px 9px;min-height:36px}
+body[data-workflow=local] label{font-size:12px;color:#415f58;font-weight:550;margin:12px 0 5px}
+body[data-workflow=local] :is(.primary,.secondary){font-weight:600;padding:9px 10px;border-radius:6px}
+body[data-workflow=local] :is(.primary,.secondary):disabled{opacity:1;background:#e6eeeb;color:#677e78;border-color:#dee9e5}
+body[data-workflow=local] .setup>details{border:none;padding:5px 0 0}
+body[data-workflow=local] .setup>details>summary{font-size:12px;font-weight:500;cursor:pointer}
+body[data-workflow=local] .section-heading{margin-bottom:4px}
+body[data-workflow=local] .setup>.input-row{align-items:stretch}
+body[data-workflow=local] #browse{font-size:18px;background:#eff5f3;color:var(--green);border:1px solid var(--line);border-radius:6px}
+.lm-block{padding-top:16px;border-top:1px solid var(--line);margin-top:15px}
+.lm-rule{height:1px;background:var(--line);margin:18px 0 15px}
+.lm-head,.lm-row,.lm-entry{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.lm-head h3{margin:0;font-weight:650;font-size:14px}
+.lm-note,.lm-error,#lmStatus,#lmImportStatus{font-size:12px;line-height:1.5;color:var(--muted);margin:7px 0 0;overflow-wrap:anywhere}
+.lm-error,.lm-caution{color:#a44920}
+.lm-link,body[data-workflow=local] .lm-link{background:none;color:#146854;font-size:12px;font-weight:600;padding:3px 0;border:0}
+#lmScope,#lmStart{margin-top:11px}
+#lmProgress{width:100%;height:8px;display:block;margin-top:13px;accent-color:var(--accent)}
+#lmStatus::first-letter{text-transform:uppercase}
+.lm-sum{display:flex;gap:8px;align-items:baseline;margin:9px 0 5px;color:var(--muted)}
+#lmCount{font-size:29px;font-weight:600;letter-spacing:-1px;color:var(--ink);font-variant-numeric:tabular-nums}
+#lmBar{display:flex;overflow:hidden;height:5px;border-radius:8px;background:#e3ebe9;margin-bottom:12px}
+body[data-workflow=local] input[type=checkbox]{width:15px;height:15px;min-height:0;accent-color:var(--green);margin:0;cursor:pointer}
+body[data-workflow=local] label.lm-class{display:grid;grid-template-columns:15px 9px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13px;margin:9px 0;cursor:pointer;overflow-wrap:anywhere}
+.lm-class span:first-of-type{width:9px;height:9px;display:block;border-radius:50%}
+.lm-class strong{font-variant-numeric:tabular-nums}
+#lmLabels{margin-top:15px;max-height:235px;overflow:auto}
+#lmEdit{background:#edf5f2;border:1px solid #cfe2dc;padding:11px;margin-top:12px;border-radius:8px}
+.lm-row{margin-top:9px}
+#lmEdit .lm-row button{font-size:12px;padding:6px 8px}
+.lm-seg{display:flex;border:1px solid var(--line);background:#eff4f2;border-radius:7px;padding:3px;margin:12px 0}
+.lm-seg button{border:0;flex:1;background:transparent;color:var(--muted);padding:6px 2px;font-weight:550}
+.lm-seg button[aria-pressed=true]{border-radius:5px;background:white;box-shadow:0 1px 4px #164f4020;color:var(--green)}
+body[data-workflow=local] input[type=range]{padding:0;display:block;margin:0;width:100%;min-height:18px;height:18px;accent-color:var(--accent);cursor:pointer}
+.lm-head output{font-size:12px;color:var(--green);font-weight:600;font-variant-numeric:tabular-nums;align-self:end;margin-bottom:5px}
+body[data-workflow=local] .lm-toggle{display:flex;align-items:center;gap:7px;cursor:pointer}
+body[data-workflow=local] .lm-head .lm-toggle{margin:0}
+.lm-exports,.lm-pair{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}
+.lm-exports .disabled{pointer-events:none;color:#6b827e;opacity:.65}
+body[data-workflow=local] #viewer{height:clamp(330px,calc(100dvh - 324px),1200px);background:#e8eeec;isolation:isolate;border-color:#d2dfdb}
+body[data-workflow=local]:not(.lm-open) #viewer{background-color:#edf3f1;background-image:radial-gradient(#bacfc977 .8px,transparent 1px);background-size:18px 18px}
+.lm-layer{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
+body[data-workflow=local] .openseadragon-container .navigator{z-index:3}
+body[data-workflow=local] .viewer-header{margin-bottom:12px}
+body[data-workflow=local] .viewer-header>div{min-width:0;overflow:hidden}
+body[data-workflow=local] .viewer-header h2{font-size:19px;letter-spacing:-.35px;line-height:1.25;margin-top:1px}
+body[data-workflow=local] .viewer-header .badge{white-space:nowrap;flex-shrink:0}
+body[data-workflow=local] .viewer-toolbar{flex-wrap:wrap;gap:4px;font-size:11px}
+body[data-workflow=local] .viewer-toolbar div{display:flex;white-space:nowrap}
+body[data-workflow=local] .viewer-toolbar button{min-width:30px;font-weight:600}
+#lmTools{display:flex;align-items:center;gap:5px;margin-bottom:8px;flex-wrap:wrap}
+#lmTools button{border:1px solid #d5e0dc;background:#fff;color:var(--green);padding:5px 9px;border-radius:5px;font-weight:550;font-size:12px}
+#lmTools button[aria-pressed=true]:enabled,#lmTools button:hover:enabled{background:#dcece6;border-color:#aecbc1}
+#lmViewMessage{margin-left:auto;font-size:11.5px;color:#49665d}
+.lm-empty{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;min-height:100%;padding:20px}
+.lm-empty h3{font-size:21px;font-weight:600;letter-spacing:-.4px;margin:10px 0 2px}
+.lm-empty p{font-size:13px;color:#506c66;margin:5px 0 18px}
+.lm-empty .primary{min-width:148px;margin-bottom:12px}
+body[data-workflow=local] :is(.region-workspace,.mask-panel){margin:10px 0 0;border-radius:7px;background:white}
+body[data-workflow=local] .region-workspace .mask-heading{flex-wrap:wrap}
+#lmModal,#lmRecentModal{width:min(510px,94vw);max-height:88vh;overflow:auto;color:var(--ink);padding:21px 24px;border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 90px #0e312d33}
+#lmModal::backdrop,#lmRecentModal::backdrop{background:#112e2b61}
+#lmRecentList{margin-top:12px}
+.lm-entry strong{overflow-wrap:anywhere}
+#lmEdit{scroll-margin:64px}
+#lmTools{scroll-margin:68px}
+#lmRecentModal .secondary{flex-shrink:0}
+#lmLabels label{min-height:21px}
+#lmModal h2{font-size:19px}
+#lmModal fieldset{margin:0;border:none;padding:0;min-width:0}
+#lmModal .lm-pair{margin:0}#lmModal .lm-pair label{min-width:0}
+#lmModal details{margin-top:9px;font-size:12px;cursor:pointer}
+#lmModal pre{font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere}
+.lm-entry{border-top:1px solid var(--line);padding:12px 0}
+.lm-entry>div{min-width:0;overflow-wrap:anywhere}
+.lm-entry .lm-note{margin-top:2px}
+#lmLibrary{margin-top:11px}
+#lmForm{border-top:1px solid var(--line);padding-top:14px}
+#lmForm a{color:var(--green)}
+#lmImportStatus{color:#9a461f}
+#message{z-index:1030}
+@media(min-width:1051px) and (max-height:800px){
+body[data-workflow=local] aside{padding:14px 16px}
+body[data-workflow=local] .workspace{padding:12px 15px}
+body[data-workflow=local] .lm-block{margin-top:12px;padding-top:12px}
+.lm-rule{margin:13px 0 12px}
+body[data-workflow=local] label{margin:8px 0 4px}
+body[data-workflow=local] #viewer{height:clamp(300px,calc(100dvh - 290px),630px)}
+}
+@media(max-width:1050px){
+body[data-workflow=local] main{grid-template-columns:245px minmax(0,1fr)}
+body[data-workflow=local] .lm-right{grid-column:2;position:static;max-height:none;display:grid;grid-template-columns:1fr;overflow:visible}
+body[data-workflow=local] .workspace{grid-column:2;grid-row:1;order:0}
+body[data-workflow=local] .setup{grid-row:1/3}
+body[data-workflow=local] .viewer-toolbar>span:nth-of-type(2){display:none}
+}
+@media(max-width:760px){
+.workflow-tabs{padding:0 10px;gap:10px;position:static}.workflow-tabs button,.workflow-tabs a{font-size:12px;padding:9px 1px 7px}
+.top{height:48px;padding:0 14px}.top-right .divider,.top-right .divider+span{display:none}
+body[data-workflow=local] main{display:flex;flex-direction:column}
+body[data-workflow=local] :is(.setup,.lm-right,.workspace){width:100%;position:static;max-height:none;padding:14px}
+body[data-workflow=local] #viewer{height:52vh;min-height:330px}
+.lm-empty svg{width:110px}.lm-empty h3{font-size:18px}
+body[data-workflow=local] .viewer-header .badge{font-size:9px}
+#lmViewMessage{margin-left:0}#lmModal{padding:18px}
+}
