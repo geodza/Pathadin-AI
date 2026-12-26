@@ -34,10 +34,11 @@ def detect(overview):
     return Image.fromarray(maximum_filter(np.asarray(candidate),size=7,mode='nearest'))
 
 class TissueMask:
-    def __init__(self,image,metadata):
+    def __init__(self,image,metadata,*,saved_png=None):
         self.image = image.convert('L').point([0]+[255]*255)
         self.metadata = metadata
         self.width,self.height = metadata['slide_dimensions']
+        self._saved_png = saved_png
 
     def intersects(self,rect):
         x,y,w,h = rect
@@ -47,10 +48,26 @@ class TissueMask:
         right,bottom = min(mw,math.ceil((x+w)*mw/self.width)),min(mh,math.ceil((y+h)*mh/self.height))
         return right > left and bottom > top and self.image.crop((left,top,right,bottom)).getbbox() is not None
 
-    def snapshot(self,folder):
-        data = encode(self.image)
-        if hashlib.sha256(data).hexdigest() != self.metadata['sha256']:
+    def saved_png(self):
+        """Return the revision's exact bytes only if its pixels are still in use."""
+        if self._saved_png is None:
+            return None
+        if hashlib.sha256(self._saved_png).hexdigest() != self.metadata.get('sha256'):
             raise ValueError('Mask snapshot hash mismatch')
+        # A different PNG encoder can produce different bytes for the same pixels.
+        # Check the mutable working image without relying on encoder stability.
+        with Image.open(io.BytesIO(self._saved_png)) as original:
+            if (original.mode != 'L' or self.image.mode != 'L' or original.size != self.image.size
+                    or ImageChops.difference(original,self.image).getbbox()):
+                raise ValueError('The reviewed mask no longer matches its saved revision.')
+        return self._saved_png
+
+    def snapshot(self,folder):
+        data = self.saved_png()
+        if data is None:
+            data = encode(self.image)
+            if hashlib.sha256(data).hexdigest() != self.metadata.get('sha256'):
+                raise ValueError('Mask snapshot hash mismatch')
         (Path(folder)/'tissue-mask.png').write_bytes(data)
         return dict(self.metadata)
 
@@ -89,7 +106,7 @@ class MaskStore:
         temp.write_text(json.dumps({'revision':revision}),encoding='utf-8')
         with self.lock:
             temp.replace(folder/'latest.json')
-        return TissueMask(mask,metadata)
+        return TissueMask(mask,metadata,saved_png=data)
 
     def latest_revision(self,sid):
         path=self.folder(sid)/'latest.json'
@@ -114,7 +131,7 @@ class MaskStore:
         if hashlib.sha256(data).hexdigest()!=metadata['sha256']: raise ValueError('Saved mask hash mismatch')
         with Image.open(io.BytesIO(data)) as image:
             if list(image.size)!=metadata['mask_dimensions']: raise ValueError('Mask dimensions mismatch')
-            return TissueMask(image,metadata)
+            return TissueMask(image,metadata,saved_png=data)
 
     def review(self,sid,revision,png_base64):
         previous=self.load(sid,revision)

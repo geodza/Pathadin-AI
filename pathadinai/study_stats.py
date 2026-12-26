@@ -29,8 +29,11 @@ def evaluate(s):
     models=s['experiment']['models'];replicates=s['experiment']['repeats']
     for c in s['calls'].values():
         f=fields[c['field_id']];ref=s['reference'][f['id']]['summary'];p=c.get('prediction',{})
-        m=models[c['model_index']];u=c.get('usage',{})
+        m=models[c['model_index']];u=c.get('usage') or {}
         inp=u.get('input_tokens',u.get('promptTokenCount'));out=u.get('output_tokens',u.get('candidatesTokenCount'))
+        # Gemini reports thought tokens separately from response candidates.
+        if m['provider']=='gemini' and 'output_tokens' not in u and u.get('thoughtsTokenCount'):
+            out=(out or 0)+u['thoughtsTokenCount']
         cost=(inp*m['input_price']+out*m['output_price'])/1e6 if inp is not None and out is not None and m['input_price'] is not None and m['output_price'] is not None else None
         rows.append(dict(patient_id=f['patient_id'],case_id=f['case_id'],field_id=f['id'],marker=f['marker'],
                          stratum=f['stratum'],model=models[c['model_index']]['provider']+':'+models[c['model_index']]['model'],

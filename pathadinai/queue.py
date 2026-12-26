@@ -1,5 +1,5 @@
 """Persistent, sequential folder studies. No model calls during preflight."""
-import asyncio,csv,io,json,os,shutil,uuid,time
+import asyncio,csv,io,json,os,re,shutil,uuid,time
 from .protocol import digest
 from pathlib import Path
 from fastapi import HTTPException
@@ -9,6 +9,11 @@ from typing import Literal
 from .fields import plan
 from .engine import now
 from .sources import EXTENSIONS, path_key, resolve_path, source_signature
+
+def _account_or_limit_error(message):
+    # Tile identifiers and file paths may contain the same digits as HTTP status codes.
+    return bool(re.search(r'\b(?:HTTP\s+(?:401|403|429)|queue request cap|quota|api key|insufficient_quota)\b',
+                          message, re.IGNORECASE))
 
 def scan_folder(folder,recursive=False):
     root=resolve_path(folder)
@@ -150,7 +155,7 @@ def install(app,engine,data,open_slide,OpenInput,get_slide,mask_store,FieldSetti
                     else:
                         errors='; '.join(m.get('error','') for m in j['models']) or j.get('error','Analysis incomplete')
                         e['error']=errors;e['status']='failed'
-                        if any(word in errors.lower() for word in ['queue request cap','401','403','429','quota','api key','insufficient_quota']):
+                        if _account_or_limit_error(errors):
                             q['pause']=True;q['message']='Account/limit issue: '+errors;e['status']='ready'
                     save(q)
                 except Exception as exc:

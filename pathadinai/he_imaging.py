@@ -183,9 +183,11 @@ def _geometry_with_mask(slide, mask, protocol, slide_key, views):
         raise ValueError('The mask does not match the slide dimensions.')
     if not mask.image.getbbox():
         raise ValueError('The reviewed tissue mask is empty.')
-    mask_data = encode(mask.image) if mask.metadata.get('sha256') else None
-    if mask_data is not None and sha256(mask_data).hexdigest() != mask.metadata['sha256']:
-        raise ValueError('The reviewed mask no longer matches its saved revision.')
+    mask_data = mask.saved_png()
+    if mask_data is None and mask.metadata.get('sha256'):
+        mask_data = encode(mask.image)
+        if sha256(mask_data).hexdigest() != mask.metadata['sha256']:
+            raise ValueError('The reviewed mask no longer matches its saved revision.')
     plan = protocol['image_plan']
     if plan.get('format','png_lossless')!='png_lossless' or plan.get('coverage','all_mask_intersecting')!='all_mask_intersecting':
         raise ValueError('These protocols require lossless PNG and all mask-intersecting fields.')

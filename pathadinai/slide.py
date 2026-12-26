@@ -66,6 +66,14 @@ class Slide:
                 if oriented.mode == 'RGB' and 'transparency' not in oriented.info:
                     self.image = oriented
                     self.image.info.clear()
+                elif source.format == 'PNG' and oriented.mode in {'I;16', 'I'}:
+                    # Preserve the full grayscale range. Resolve the PNG transparency
+                    # key before distinct 16-bit samples round to the same byte.
+                    key = oriented.info.get('transparency')
+                    lut = [255 if v == key else (v + 128) // 257 for v in range(65536)]
+                    gray = oriented.convert('I').point(lut, 'L')
+                    gray.info.clear()
+                    self.image = gray.convert('RGB')
                 else:
                     self.image = rgb(oriented.convert('RGBA'))
             self.dimensions = self.image.size
