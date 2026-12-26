@@ -20,6 +20,16 @@ Open a digital slide, mark the tissue of interest, run a local detector and revi
 
 ## Quick start on Windows
 
+### Desktop installer
+
+Run `Pathadin-AI-5.2.1-Setup-x64.exe` if you have the Windows installer. It includes a private Python runtime, OpenSlide, the Philips iSyntax reader and ONNX Runtime for CPU. Installation works offline. Open **Pathadin AI** or **Pathadin AI – Slide viewer** from Start. The interface opens in your browser. The notification area icon provides access to the data folder, API settings and **Exit**.
+
+The desktop version keeps data in `%LOCALAPPDATA%\Pathadin AI\data` and optional API settings in `%LOCALAPPDATA%\Pathadin AI\.env`. It starts with a separate workspace and leaves existing source installations untouched. Import trusted models in **AI Models → Manage models**. For updates, exit the app and run the new installer. Removing the app from Windows Settings preserves this workspace.
+
+See [Building and testing the installer](packaging/windows/README.md) to create the executable from a checkout.
+
+### Running from source
+
 1. Install 64-bit Python 3.12. Clone this repository or extract the source archive into a new folder.
 2. Double-click **START PATHADIN.bat**. The first launch creates a private Python environment and installs the dependencies. Keep the console window open.
 3. The app opens **H&E protocols**. Choose **Slide viewer**, open an authorised slide and check its calibration. For a study, follow the [local preflight](#local-he-preflight) below.

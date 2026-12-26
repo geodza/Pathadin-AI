@@ -1,0 +1,16 @@
+Pathadin AI for Windows
+https://github.com/geodza/Pathadin-AI
+
+For research use only. The installer includes the CPU runtime. Trained model
+files, slide collections and API credentials are supplied by the user.
+
+Third-party notices
+-------------------
+Python licensing terms are in runtime\LICENSE.txt.
+Python package versions, metadata and licenses are under
+runtime\Lib\site-packages\<package>-<version>.dist-info.
+For the Microsoft runtime, see msvc_runtime-*.dist-info\licenses\LICENSE.
+For OpenSlide, see openslide_bin-*.dist-info and https://openslide.org/.
+For pyisyntax, see pyisyntax-*.dist-info and https://pypi.org/project/pyisyntax/.
+OpenSeadragon notices are in app\static\vendor\LICENSE-OpenSeadragon.txt.
+SoftCTM notices are in app\LICENSE-SoftCTM.txt.
