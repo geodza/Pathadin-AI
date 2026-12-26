@@ -56,15 +56,25 @@ def run(home, self_test):
     except OSError:
         return 13
 
+    from launch import workspace_lock, WorkspaceBusy
+    try:
+        with workspace_lock(home / "data"):
+            return serve(self_test)
+    except WorkspaceBusy:
+        return 19
+    except OSError:
+        return 13
+
+
+def serve(self_test):
     import uvicorn
     from launch import startup_page
-    from pathadinai.app import app, TOKEN
-
     try:
         listener = bind_local()
     except OSError:
         return 15
     with listener:
+        from pathadinai.app import app, TOKEN
         port = listener.getsockname()[1]
         server = uvicorn.Server(uvicorn.Config(
             app, host="127.0.0.1", port=port, log_level="warning",

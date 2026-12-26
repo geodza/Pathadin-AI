@@ -195,7 +195,10 @@ internal static class Pathadin {
             }
             if (!child.HasExited) child.WaitForExit();
             if (!closing) {
-                string problem = child.ExitCode == 13 ?
+                string problem = child.ExitCode == 19 ?
+                    T("Не удалось заблокировать папку данных. Проверьте, не запущена ли другая копия Pathadin AI.",
+                      "Cannot lock the data folder. Check whether another copy of Pathadin AI is running.") :
+                    child.ExitCode == 13 ?
                     T("Нет доступа к папке данных. Проверьте права на запись.", "Check write access to your data folder.") :
                     T("Локальный сервер остановлен. Перезапустите Pathadin AI. Если ошибка повторится, переустановите приложение.",
                       "The local server stopped. Restart Pathadin AI. If the problem persists, reinstall the application.");
