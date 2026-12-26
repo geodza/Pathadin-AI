@@ -4,6 +4,7 @@ import os
 import threading
 from pathlib import Path
 from PIL import Image, ImageChops, ImageOps
+from .isyntax_reader import FRAME as ISYNTAX_FRAME, ISyntaxReader
 
 OPENSLIDE_ERROR = None
 _dll_handle = None
@@ -49,6 +50,7 @@ def png(image):
 
 class Slide:
     def __init__(self, path, manual_mpp=None):
+        self.isyntax = bool(path and Path(str(path).strip().strip('"')).suffix.lower()=='.isyntax')
         self.raster = bool(path and Path(str(path).strip().strip(chr(34))).suffix.lower() in {".jpg",".jpeg",".png",".bmp",".webp"})
         self.pixel_only = self.raster and not manual_mpp
         self.lock = threading.RLock()
@@ -66,15 +68,15 @@ class Slide:
             self.vendor = 'standard image'
             self.downsamples = [1.0]
         else:
-            if openslide is None: raise ValueError('OpenSlide unavailable: ' + str(OPENSLIDE_ERROR))
+            if not self.isyntax and openslide is None: raise ValueError('OpenSlide unavailable: ' + str(OPENSLIDE_ERROR))
             p = Path(str(path).strip().strip('"')).expanduser().resolve()
             self.path = str(p)
             if not p.is_file(): raise ValueError('Slide file does not exist')
-            if p.suffix.lower() not in {'.svs','.mrxs','.ndpi','.scn','.tif','.tiff','.vms','.vmu','.bif'}:
-                raise ValueError('Select an OpenSlide-compatible WSI file')
+            if not self.isyntax and p.suffix.lower() not in {'.svs','.mrxs','.ndpi','.scn','.tif','.tiff','.vms','.vmu','.bif'}:
+                raise ValueError('Select a Philips iSyntax or OpenSlide-compatible WSI file')
             if p.suffix.lower() == '.mrxs' and not p.with_suffix('').is_dir():
                 raise ValueError('Mirax requires its same-named sibling folder of .dat files')
-            self.handle = openslide.OpenSlide(str(p))
+            self.handle = ISyntaxReader(p) if self.isyntax else openslide.OpenSlide(str(p))
             self.dimensions = self.handle.dimensions
             props = self.handle.properties
             try:
@@ -88,23 +90,26 @@ class Slide:
                     return v if math.isfinite(v) and v > 0 else None
                 except (TypeError,ValueError): return None
             self.mpp = [positive(props.get('openslide.mpp-x')), positive(props.get('openslide.mpp-y'))]
-            self.mpp_source = 'metadata'
+            self.mpp_source = 'missing' if self.isyntax and not all(self.mpp) else 'metadata'
             if manual_mpp:
                 self.mpp = list(manual_mpp)
                 self.mpp_source = 'manual override'
             self.objective = props.get('openslide.objective-power')
             self.vendor = props.get('openslide.vendor','unknown')
             self.downsamples = list(self.handle.level_downsamples)
-            self.dz = DeepZoomGenerator(self.handle, tile_size=254, overlap=1, limit_bounds=False)
+            if not self.isyntax:
+                self.dz = DeepZoomGenerator(self.handle, tile_size=254, overlap=1, limit_bounds=False)
 
     def info(self):
         return {'dimensions':list(self.dimensions), 'mpp':([None,None] if self.pixel_only else self.mpp), 'pixel_only':self.pixel_only, 'raster':self.raster, 'mpp_source':self.mpp_source,
                 'objective':self.objective, 'vendor':self.vendor,
                 'levels':len(self.downsamples),
-                'coordinate_frame':'openslide_uncropped_level_zero',
+                'coordinate_frame':ISYNTAX_FRAME if self.isyntax else 'openslide_uncropped_level_zero',
                 'scanner_bounds':self.scan_bounds,
                 'bounds_relative_offset':self.scan_bounds[:2] if self.scan_bounds else None,
-                'reader_version':getattr(openslide,'__library_version__',None) if not self.raster else None}
+                'reader_version':self.handle.version if self.isyntax else
+                                 getattr(openslide,'__library_version__',None) if not self.raster else None,
+                **({'reader':'pyisyntax'} if self.isyntax else {})}
 
     def level_for_mpp(self, target):
         if self.pixel_only and target != 'native': raise ValueError('Enter calibrated MPP to use physical resolution; native pixels need no calibration')
@@ -126,14 +131,18 @@ class Slide:
         x,y,w,h = rect
         level = self.level_for_mpp(target)
         ds = self.downsamples[level]
-        with self.lock:
-            if self.raster: image = self.image.crop((x,y,x+w,y+h))
-            else: image = rgb(self.handle.read_region((x,y),level,(math.ceil(w/ds),math.ceil(h/ds))))
         # Partial tiles preserve physical scale and are padded, never stretched.
         target_x,target_y = self.mpp if target == 'native' else (target,target)
         ow = max(1,min(edge,round(w*self.mpp[0]/target_x)))
         oh = max(1,min(edge,round(h*self.mpp[1]/target_y)))
-        if target != 'native':
+        with self.lock:
+            if self.isyntax:
+                image = self.handle.render(rect,(ow,oh),level=level)
+            elif self.raster:
+                image = self.image.crop((x,y,x+w,y+h))
+            else:
+                image = rgb(self.handle.read_region((x,y),level,(math.ceil(w/ds),math.ceil(h/ds))))
+        if target != 'native' and not self.isyntax:
             image = rgb(image).resize((ow,oh),Image.Resampling.LANCZOS,
                                      box=(0,0,w if self.raster else w/ds,h if self.raster else h/ds))
         if image.size == (edge,edge): return image,[ow,oh],level
@@ -155,13 +164,13 @@ class Slide:
                 yield [x,y,min(width,round((col+1)*step_x))-x,min(height,round((row+1)*step_y))-y]
 
     def dzi(self):
-        if not self.raster: return self.dz.get_dzi('jpeg')
+        if not self.raster and not self.isyntax: return self.dz.get_dzi('jpeg')
         w,h = self.dimensions
         return f'<Image TileSize="254" Overlap="1" Format="jpeg" xmlns="http://schemas.microsoft.com/deepzoom/2008"><Size Width="{w}" Height="{h}"/></Image>'
 
     def deepzoom_tile(self,level,col,row):
         with self.lock:
-            if not self.raster: return self.dz.get_tile(level,(col,row))
+            if not self.raster and not self.isyntax: return self.dz.get_tile(level,(col,row))
             max_level = math.ceil(math.log2(max(self.dimensions)))
             if not 0 <= level <= max_level: raise ValueError('Invalid level')
             scale = 2**(max_level-level)
@@ -169,4 +178,11 @@ class Slide:
             if col < 0 or row < 0 or col*254 >= w or row*254 >= h: raise ValueError('Invalid tile')
             x0,y0 = max(0,col*254-1),max(0,row*254-1)
             x1,y1 = min(w,(col+1)*254+1),min(h,(row+1)*254+1)
+            if self.isyntax:
+                if max(w,h) <= 254:
+                    return self.handle.render((0,0,*self.dimensions),(w,h))
+                # Keep the power-of-two grid even for odd edges, padding only
+                # the part outside the original image with the white background.
+                return self.handle.render((x0*scale,y0*scale,(x1-x0)*scale,(y1-y0)*scale),
+                                          (x1-x0,y1-y0))
             return self.image.crop((x0*scale,y0*scale,min(x1*scale,self.dimensions[0]),min(y1*scale,self.dimensions[1]))).resize((x1-x0,y1-y0))

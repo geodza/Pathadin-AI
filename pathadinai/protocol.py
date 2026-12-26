@@ -96,6 +96,29 @@ def canonical(value):
 def digest(value):
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
+def slide_provenance(source):
+    """Local reader metadata only. Older saved plans used OpenSlide coordinates."""
+    if not isinstance(source, dict):
+        info = getattr(source, 'info', None)
+        source = info() if callable(info) else {}
+    if not isinstance(source, dict):
+        source = {}
+    keys = ('coordinate_frame', 'reader', 'reader_version', 'vendor', 'mpp_source')
+    result = {k:source.get(k) for k in keys}
+    if not result['coordinate_frame']:
+        result['coordinate_frame'] = ('isyntax_uncropped_level_zero' if result['reader']=='pyisyntax'
+                                      else 'openslide_uncropped_level_zero')
+    return result
+
+def same_reader(frozen, slide):
+    """Never mix readers or coordinate frames in a partially rendered run."""
+    saved = slide_provenance(frozen)
+    current = slide_provenance(slide)
+    if saved['coordinate_frame'] != current['coordinate_frame']:
+        return False
+    # Legacy data may have recorded just a version without a reader name.
+    return 'reader' not in frozen or saved == current
+
 def system_prompt(menu):
     return SYSTEM + ('\nFrozen diagnostic menu. primary_dx must be one exact key: ' + ', '.join(LABELS)
                      if menu == 'uterine' else '\nOpen-label exploratory mode. Use a concise diagnostic name or insufficient_evidence/other. Not a closed-menu benchmark.')
@@ -137,6 +160,8 @@ def validate_read(raw, allowed_ids, menu, require_all=True):
 COLORS = {'tumour':[220,74,113], 'normal':[54,166,142], 'artifact':[222,170,59], 'uncertain':[123,117,221]}
 
 def geojson(reads, manifest, model_key, fingerprint):
+    provenance = slide_provenance(manifest['slide'])
+    frame = provenance.pop('coordinate_frame')
     tiles = {t['id']:t for t in manifest['tiles']}
     features = []
     for source, read in reads:
@@ -154,11 +179,11 @@ def geojson(reads, manifest, model_key, fingerprint):
     return {'type':'FeatureCollection', 'coordinate_system':{'name':'slide_level_zero_pixels',
             'origin':'top-left', 'x_axis':'right', 'y_axis':'down', 'units':'pixels',
             'dimensions':manifest['slide']['dimensions'], 'mpp':manifest['slide']['mpp'],
-            'frame':'openslide_uncropped_level_zero', 'crop_applied':False,
+            'frame':frame, 'crop_applied':False,
             'scanner_bounds':manifest['slide'].get('scanner_bounds'),
             'bounds_relative_offset':manifest['slide'].get('bounds_relative_offset'),
             'bounds_relative_transform':'x_cropped = x - bounds_x; y_cropped = y - bounds_y; only for the same slide cropped to these bounds',
-            'reader_version':manifest['slide'].get('reader_version')},
+            **provenance},
             'features':features}
 
 def agreement(results):

@@ -9,7 +9,7 @@ from typing import Literal
 from .fields import plan
 from .engine import now
 
-EXTENSIONS={'.svs','.mrxs','.ndpi','.scn','.vms','.vmu','.bif','.tif','.tiff','.svslide','.jpg','.jpeg','.png','.webp','.bmp'}
+EXTENSIONS={'.svs','.mrxs','.ndpi','.isyntax','.scn','.vms','.vmu','.bif','.tif','.tiff','.svslide','.jpg','.jpeg','.png','.webp','.bmp'}
 def scan_folder(folder,recursive=False):
     root=Path(folder.strip().strip('"')).resolve()
     if not root.is_dir():raise ValueError('Folder does not exist')

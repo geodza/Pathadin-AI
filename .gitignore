@@ -10,6 +10,7 @@ __pycache__/
 node_modules/
 *.log
 *.svs
+*.[iI][sS][yY][nN][tT][aA][xX]
 *.mrxs
 *.ndpi
 *.scn

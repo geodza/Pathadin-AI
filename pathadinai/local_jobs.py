@@ -24,7 +24,7 @@ from fastapi import HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from .protocol import canonical, digest
+from .protocol import canonical, digest, same_reader, slide_provenance
 from .regions import validate_polygon
 from .tissue_mask import MaskStore
 
@@ -172,6 +172,7 @@ def _plan(data, body, slide, manifest):
         if stamp and digest(stamp) != signature:
             raise ValueError('The source file changed since opening. Reopen the slide first.')
     plan = dict(source=signature, dimensions=[width, height], slide_mpp=list(slide.mpp),
+                **slide_provenance(slide),
                 field=[fw, fh], step=[cw, ch], bounds=area, exclusions=exclusion,
                 region_id=body.region_id if polygon else None, region_revision=saved.get('revision'),
                 polygon=polygon, mask=mask.metadata if mask else None, model_hash=digest(manifest))
@@ -401,18 +402,21 @@ def _export(path, geojson):
         # A local runtime error can include machine-specific paths.
         job.pop('error', None)
         labels = job['labels']
-        frame = 'openslide_uncropped_level_zero'
+        provenance = slide_provenance(job)
         output = io.StringIO(newline='')
         writer = csv.writer(output)
         if geojson:
-            output.write('{"type":"FeatureCollection","coordinate_frame":"'+frame+'","run":')
+            output.write('{"type":"FeatureCollection","coordinate_frame":'+canonical(provenance['coordinate_frame'])+',"run":')
             output.write(canonical(job))
             output.write(',"features":[')
         else:
             cols = ['run_id', 'slide_id', 'model_id', 'model_hash', 'scope', 'status', 'done', 'total']
             writer.writerow(cols + ['model_mpp', 'id', 'x_lvl0', 'y_lvl0', 'width_lvl0', 'height_lvl0',
-                                    'score', 'original_label', 'reviewed_label', 'excluded', 'edit_revision'])
+                                    'score', 'original_label', 'reviewed_label', 'excluded', 'edit_revision',
+                                    *provenance, 'slide_mpp_x', 'slide_mpp_y'])
             header = [_csv_text(job['id' if key == 'run_id' else key]) for key in cols] + [job['mpp']]
+            metadata = [_csv_text(v) if v is not None else '' for v in provenance.values()]
+            metadata.extend(job.get('slide_mpp') or [None, None])
         first = True
         for row in conn.execute('SELECT * FROM detections ORDER BY id'):
             orig, reviewed = labels[row['original']], labels[row['label']]
@@ -426,7 +430,8 @@ def _export(path, geojson):
                                             geometry=dict(type='Point', coordinates=[row['x'], row['y']]))))
             else:
                 writer.writerow(header + [row[k] for k in ('id', 'x', 'y', 'w', 'h', 'score')]
-                                + [_csv_text(orig), _csv_text(reviewed), row['excluded'], row['revision']])
+                                + [_csv_text(orig), _csv_text(reviewed), row['excluded'], row['revision']]
+                                + metadata)
             if output.tell() >= 65536:
                 yield output.getvalue()
                 output.seek(0)
@@ -485,6 +490,7 @@ class _Runs:
                    stain=manifest.get('stain'), model_files=manifest.get('sha256', {}),
                    model_hash=plan['model_hash'], labels=labels, device=body.device, scope=body.scope,
                    bounds=plan['bounds'], mpp=manifest['mpp'], slide_mpp=plan['slide_mpp'],
+                   **slide_provenance(plan),
                    upsampled=any(v > manifest['mpp']*1.01 for v in slide.mpp),
                    edge=manifest['edge'], created_at=_now(), status='running', error=None, done=0,
                    counts=[0]*len(labels), raw_counts=[0]*len(labels), excluded=0, revision=0,
@@ -531,8 +537,8 @@ class _Runs:
         if plan['model_hash'] != digest(manifest):
             raise HTTPException(409, 'The model changed. Start a new run to avoid mixing predictions.')
         if (plan['dimensions'] != list(slide.dimensions) or plan['slide_mpp'] != list(slide.mpp)
-                or plan['source'] != _signature(slide)):
-            raise HTTPException(409, 'The source slide or its calibration changed. Start a new run.')
+                or plan['source'] != _signature(slide) or not same_reader(plan, slide)):
+            raise HTTPException(409, 'The source slide, reader or calibration changed. Start a new run.')
         mask = None
         if plan['mask']:
             mask = MaskStore(self.data/'masks').load(job['slide_id'], plan['mask']['revision'])
@@ -649,8 +655,9 @@ def register_local_jobs(app, data: Path, get_slide, resolve_model):
         with _db(runs.path(jid)) as conn:
             plan = _read(conn, 'plan')
         if (plan['source'] != checked(_signature, slide)
-                or plan['dimensions'] != list(slide.dimensions) or plan['slide_mpp'] != list(slide.mpp)):
-            raise HTTPException(409, 'The source or calibration has changed. Open the slide and start a new run.')
+                or plan['dimensions'] != list(slide.dimensions) or plan['slide_mpp'] != list(slide.mpp)
+                or not same_reader(plan, slide)):
+            raise HTTPException(409, 'The source, reader or calibration changed. Open the slide and start a new run.')
         return {'id':sid, 'name':Path(slide.path).name, **slide.info()}
 
     @app.post(prefix+'/{jid}/pause')

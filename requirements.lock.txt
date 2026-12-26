@@ -10,6 +10,9 @@ httpx==0.28.1
 idna==3.19
 openslide-bin==4.0.1.2
 openslide-python==1.4.6
+pyisyntax==0.1.7
+cffi==2.1.1
+pycparser==3.12
 pillow==12.3.0
 pydantic==2.13.5
 pydantic_core==2.46.5

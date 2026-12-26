@@ -27,7 +27,7 @@ def windows_file(dialog=None, error_code=None):
     request.lStructSize = ctypes.sizeof(request)
     request.lpstrFile = filename
     request.nMaxFile = len(filename)
-    request.lpstrFilter = 'Whole-slide images\0*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.svs;*.mrxs;*.ndpi;*.scn;*.tif;*.tiff;*.bif;*.vms;*.vmu\0All files\0*.*\0\0'
+    request.lpstrFilter = 'Whole-slide images\0*.jpg;*.jpeg;*.png;*.bmp;*.webp;*.svs;*.mrxs;*.ndpi;*.isyntax;*.scn;*.tif;*.tiff;*.bif;*.vms;*.vmu\0All files\0*.*\0\0'
     request.nFilterIndex = 1
     request.lpstrTitle = 'Pathadin AI — Select a whole-slide image'
     request.Flags = 0x00080000 | 0x00001000 | 0x00000800 | 0x00000008 | 0x02000000
@@ -55,7 +55,9 @@ def choose_file():
     root.withdraw()
     try:
         return askopenfilename(title='Open whole-slide image',filetypes=[
-            ('Whole-slide images','*.jpg *.jpeg *.png *.bmp *.webp *.svs *.mrxs *.ndpi *.scn *.tif *.tiff *.bif'),('All files','*')])
+            # Tk on case-sensitive filesystems uses glob patterns.
+            ('Whole-slide images','*.jpg *.jpeg *.png *.bmp *.webp *.svs *.mrxs *.ndpi *.scn *.tif *.tiff *.bif '
+                                  '*.isyntax *.ISYNTAX *.[iI][sS][yY][nN][tT][aA][xX]'),('All files','*')])
     finally:
         root.destroy()
 

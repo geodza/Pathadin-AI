@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .protocol import digest
 
-VERSION = '5.1.0'
+VERSION = '5.2.0'
 FORMAT = 'he-study-1'
 SAMPLE = Path(__file__).parent/'profiles'/'endometrium.yaml'
 STAGES = ['image_batch','adjacent_aggregation','final_slide']

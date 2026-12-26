@@ -13,7 +13,7 @@ from pydantic import Field
 from .study import StudyStore, active, field_by_id
 from .study_protocol import Strict, Settings, Freeze, Annotation, VERSION
 from .study_stats import evaluate
-from .protocol import canonical
+from .protocol import canonical, slide_provenance
 
 class Sample(Strict):
     slide_id: str
@@ -154,20 +154,25 @@ def install(app,data,get_slide,start,base,token):
         with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
             z.writestr('study.json',canonical(clean));z.writestr('comparison.json',canonical(stats))
             z.writestr('results.csv',csv_bytes(stats['rows']))
+            # One archive may contain several reader types. Bind coordinates to
+            # the field's own source without exposing patient or file names.
+            origins={src['id']:slide_provenance(src) for src in s['sources']}
             z.writestr('fields.csv',csv_bytes([dict(field_id=f['id'],patient_id=f['patient_id'],case_id=f['case_id'],marker=f['marker'],
                 stratum=f['stratum'],x=f['rect'][0],y=f['rect'][1],width=f['rect'][2],height=f['rect'][3],
                 output_width=f['pixels'][0],output_height=f['pixels'][1],sha256=f['sha256'],excluded=f['excluded'],
-                exclusion_reason=f.get('exclusion_reason',''),replaces=f.get('replaces','')) for f in s['fields']]))
+                exclusion_reason=f.get('exclusion_reason',''),replaces=f.get('replaces',''),
+                source_id=f['source_id'],**origins[f['source_id']]) for f in s['fields']]))
             points=[];features=[]
             for rid,annotations in s['annotations'].items():
                 for fid,a in annotations.items():
                     f=field_by_id(s,fid);x,y,w,h=f['rect'];pw,ph=f['pixels']
                     for i,p in enumerate(a['points']):
                         sx,sy=x+p['x']*w/pw,y+p['y']*h/ph
-                        row=dict(reader_id=rid,field_id=fid,cell=i+1,label=p['label'],x_field_px=p['x'],y_field_px=p['y'],x_level0=sx,y_level0=sy)
+                        row=dict(reader_id=rid,field_id=fid,cell=i+1,label=p['label'],x_field_px=p['x'],y_field_px=p['y'],x_level0=sx,y_level0=sy,
+                                 source_id=f['source_id'],**origins[f['source_id']])
                         points.append(row);features.append(dict(type='Feature',geometry=dict(type='Point',coordinates=[sx,sy]),properties=row))
             z.writestr('manual-cells.csv',csv_bytes(points))
-            z.writestr('manual-cells.geojson',canonical(dict(type='FeatureCollection',coordinate_system='slide level-zero pixels; top-left origin; group by field/source',features=features)))
+            z.writestr('manual-cells.geojson',canonical(dict(type='FeatureCollection',coordinate_system='slide level-zero pixels; top-left origin; group by field/source',sources=origins,features=features)))
             for revision in (store.folder(sid)/'annotations').glob('*.json'):
                 z.write(revision,'annotation-revisions/'+revision.name)
             for f in s['fields']:z.writestr('images/'+f['id']+'.png',safe(store.image,s,f['id']))

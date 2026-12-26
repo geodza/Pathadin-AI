@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import adapters
 from .fields import render, output_size
-from .protocol import canonical, digest
+from .protocol import canonical, digest, same_reader, slide_provenance
 from .regions import measurements
 from .slide import png
 from .study_protocol import (VERSION, SYSTEM, HER2_RUBRIC, Settings, Freeze, Annotation,
@@ -142,13 +142,12 @@ class StudyStore:
             if any(r['kind'] not in {'tumour','tissue','hotspot'} for r in selected):
                 raise ValueError('Choose tumour, tissue or hotspot polygons and confirm their eligibility')
             if not body['eligibility_confirmed']:raise ValueError('Confirm the eligible population before sampling')
-            cfg=s['settings'];mpp=slide.info()['mpp']
+            cfg=s['settings'];info=slide.info();mpp=info['mpp']
             if cfg['units']=='um' and not all(mpp):raise ValueError('Calibrated MPP is required for physical fields')
             fw,fh=[max(1,round(v/(m if cfg['units']=='um' else 1))) for v,m in zip((cfg['width'],cfg['height']),mpp)]
             source=dict(id=uid(),patient_id=patient,case_id=body['case_id'].strip(),slide_id=body['slide_id'],
                         marker=marker,organ=body['organ'].strip(),stratum=body['stratum'].strip(),
-                        dimensions=list(slide.dimensions),mpp=mpp,mpp_source=slide.info()['mpp_source'],
-                        reader_version=slide.info()['reader_version'],field_pixels=[fw,fh],
+                        dimensions=list(slide.dimensions),mpp=mpp,**slide_provenance(info),field_pixels=[fw,fh],
                         region_revision=saved_regions['revision'],polygons=[r['points'] for r in selected],
                         exclusions=[r['points'] for r in saved_regions['regions'] if r['kind'] in {'exclusion','artifact'}],
                         cursor=0,sampling_seed=digest([cfg['seed'],patient,body['case_id'],marker,len(s['sources'])]))
@@ -194,6 +193,14 @@ class StudyStore:
             f['excluded']=True;f['exclusion_reason']=reason
             if slide is not None:
                 source=next(x for x in s['sources'] if x['id']==f['source_id'])
+                if (not same_reader(source,slide) or source['dimensions']!=list(slide.dimensions)
+                        or source['mpp']!=slide.info()['mpp']):
+                    raise ValueError('Slide dimensions, reader or calibration changed. Sample a new dataset.')
+                recorded=source.get('source_file_stat',{})
+                if 'mtime_ns' in recorded:
+                    current=Path(slide.path).stat()
+                    if recorded['mtime_ns']!=current.st_mtime_ns or recorded['bytes']!=current.st_size:
+                        raise ValueError('The source file changed. Sample a new dataset.')
                 replacement=self.draw(s,source,slide,1)[0];replacement['replaces']=fid;s['fields'].append(replacement)
             self.event(s,'excluded',field=fid,reason=reason,replaced=slide is not None);self.save(s);return s
 

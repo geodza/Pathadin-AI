@@ -40,7 +40,7 @@ left  = round(start)
 right = min(slide_extent, round(start + L))
 ```
 
-The axis stops at the first field reaching the boundary. This avoids accumulating rounded steps. The manifest records `rect` as `[x, y, width, height]`, `valid_px` for the real content at the upper left and `output_px` for the saved PNG. White padding extends right and down. Clipping saves only valid pixels. Compare requested `mpp` with `effective_mpp` after rounding. OpenSlide rendering selects a pyramid level sufficiently fine on both axes where available and uses Lanczos resampling. Enlarging coarse input cannot recover additional detail.
+The axis stops at the first field reaching the boundary. This avoids accumulating rounded steps. The manifest records `rect` as `[x, y, width, height]`, `valid_px` for the real content at the upper left and `output_px` for the saved PNG. White padding extends right and down. Clipping saves only valid pixels. Compare requested `mpp` with `effective_mpp` after rounding. OpenSlide and [Philips iSyntax](ISYNTAX.md) rendering select a pyramid level sufficiently fine on both axes where available and use Lanczos resampling. Enlarging coarse input cannot recover additional detail.
 
 Each link uses the centre of the **valid, unpadded** detail rectangle. Among containing architecture rectangles, the nearest valid centre in physical space wins. Exact ties use the smallest field ID. If this selects a previously skipped rectangle on glass, the planner includes it as explicit `context_only` architecture in both modes. Architecture only can therefore use detail geometry without preparing or sending detail images. A missing containing rectangle stops preparation. The map is excluded from field counts and evidence citations.
 

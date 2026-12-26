@@ -38,8 +38,70 @@ function addModel(provider='openai',model='') {
   const status=el('div',undefined,'key-status');const update=()=>{status.textContent=config.providers[select.value]?.configured?'● API key configured':'○ API key missing · set in .env';};select.onchange=()=>{if(select.value==='openai')input.setAttribute('list','accountmodels');else input.removeAttribute('list');update();};update();box.append(row,input,status);$('models').append(box);attachModelPicker(box);
 }
 function selectedModels(){return [...document.querySelectorAll('.model-entry')].filter(b=>b.querySelector('.enabled').checked).map(b=>({provider:b.querySelector('select').value,model:b.querySelector('.model-id').value.trim()}));}
-async function refreshConfig(){config=await api('/api/config');$('systemstatus').textContent=config.openslide_error?'OpenSlide unavailable: '+config.openslide_error:'OpenSlide is ready. API keys are read from .env or environment.';const previous=$('history').value;$('history').replaceChildren(new Option('Select a saved run…',''));for(const r of config.runs)$('history').add(new Option(`${r.organ} · ${r.status} · ${r.created_at.slice(0,16)}`,r.id));$('history').value=previous;}
-function activateSlide(info){
+// Paths stay local to the picker. A registered slide can also come from a saved run without a path.
+const slidePaths=new WeakMap();
+let calibrationPath='';
+function setSlideInputs(path,pair=[]){
+  $('path').value=path;
+  $('mppx').value=pair[0]??'';
+  $('mppy').value=pair[1]??'';
+  calibrationPath=pair.some(Boolean)?path.trim():'';
+}
+function restoreSlideInputs(info){
+  const path=slidePaths.get(info)||'';
+  setSlideInputs(path,path&&info.mpp_source==='manual override'?info.mpp:[]);
+}
+for(const id of ['mppx','mppy'])$(id).addEventListener('input',()=>{calibrationPath=$('path').value.trim();});
+$('path').addEventListener('input',()=>{
+  if(calibrationPath&&calibrationPath!==$('path').value.trim())setSlideInputs($('path').value);
+});
+function manualSpacing(path){
+  if(calibrationPath&&calibrationPath!==path)return null;
+  const axes=[$('mppx'),$('mppy')];
+  if(axes.every(a=>a.value===''&&!a.validity.badInput))return null;
+  const values=axes.map(a=>Number(a.value));
+  if(!values.every(v=>Number.isFinite(v)&&v>=.001&&v<=100)){
+    throw Error('Enter both MPP-X and MPP-Y between 0.001 and 100 µm/px, or clear both to use slide metadata.');
+  }
+  return values;
+}
+function showISyntaxStatus(reader){
+  const status=$('isyntaxstatus');
+  status.hidden=!reader;
+  status.replaceChildren();
+  if(!reader)return;
+  if(reader.available){
+    status.textContent='Philips iSyntax ready · pyisyntax'+(reader.version?' '+reader.version:'');
+  }else if(reader.error){
+    const details=el('details');
+    details.append(el('summary','Philips iSyntax unavailable'),el('p',reader.error,'hint'));
+    status.append(details);
+  }else status.textContent='Philips iSyntax unavailable';
+}
+async function refreshConfig(){
+  config=await api('/api/config');
+  showISyntaxStatus(config.isyntax);
+  $('systemstatus').textContent=config.openslide_error?'OpenSlide unavailable. '+config.openslide_error:'OpenSlide is ready. API keys are read from .env or environment.';
+  const previous=$('history').value;
+  $('history').replaceChildren(new Option('Select a saved run…',''));
+  for(const r of config.runs)$('history').add(new Option(`${r.organ} · ${r.status} · ${r.created_at.slice(0,16)}`,r.id));
+  $('history').value=previous;
+}
+function slideGeometry(info){
+  const reader=info.reader||(!info.raster?'OpenSlide':null);
+  const spacing=info.mpp.some(Boolean)?info.mpp.map(fmtMpp).join(' × ')+' µm/px':info.pixel_only?'Uncalibrated pixels':'Calibration missing';
+  return [
+    info.vendor,
+    reader&&[reader,info.reader_version].filter(Boolean).join(' '),
+    info.levels&&info.levels+(info.levels===1?' level':' levels'),
+    info.dimensions.map(n=>n.toLocaleString()).join(' × ')+' px',
+    spacing+(info.mpp_source&&!info.pixel_only?' ('+info.mpp_source+')':''),
+    info.objective&&'objective '+info.objective+'×'
+  ].filter(Boolean).join(' · ');
+}
+function activateSlide(info,path){
+  if(path)slidePaths.set(info,path);
+  restoreSlideInputs(info);
   previewPlanHash=null;previewBatch=0;$('previewimages').replaceChildren();previewOverlays=[];
   if(typeof resetCoverage==='function')resetCoverage();
   slide=info;$('slidename').textContent=info.name;$('slidebadge').textContent=info.raster?'IMAGE OPEN':'WSI OPEN';
@@ -47,7 +109,7 @@ function activateSlide(info){
   $('magnification').value='native';
   $('magnification').querySelector('[value="native"]').textContent=info.mpp.every(Boolean)?`Native · ${info.mpp.map(fmtMpp).join(' × ')} µm/px`:info.pixel_only?'Native pixels · uncalibrated':'Native · calibration missing';
   for(const option of $('magnification').options)option.disabled=Boolean(info.pixel_only&&option.value!=='native');
-  $('geometry').textContent=`${info.dimensions.map(n=>n.toLocaleString()).join(' × ')} px · MPP ${info.mpp.map(fmtMpp).join(' × ')} (${info.mpp_source})${info.objective?' · objective '+info.objective+'×':''}`;
+  $('geometry').textContent=slideGeometry(info);
   tissueMask=null;maskCanvas=null;maskDirty=false;maskUndo=null;maskMode='pan';
   maskLoading=false;
   $('usemask').checked=!job||Boolean(job.settings?.mask_revision);
@@ -57,7 +119,16 @@ function activateSlide(info){
   viewer=OpenSeadragon({id:'viewer',tileSources:`/api/slides/${info.id}/slide.dzi`,showNavigationControl:false,showNavigator:true,navigatorPosition:'BOTTOM_RIGHT',animationTime:.4,blendTime:.1,maxZoomPixelRatio:3,visibilityRatio:.6,constrainDuringPan:true,gestureSettingsMouse:{scrollToZoom:true,clickToZoom:false},gestureSettingsTouch:{scrollToZoom:true},gestureSettingsPen:{scrollToZoom:true},gestureSettingsUnknown:{scrollToZoom:true}});
   viewer.addHandler('open',drawOverlays);installMaskBrush();if(typeof installRegionTools==='function')installRegionTools();if(typeof loadRegions==='function')loadRegions().catch(e=>notice(e.message));
   loadTissueMask(info.id,job?.settings?.mask_revision).catch(e=>notice(e.message));
-  viewer.addHandler('open-failed',e=>notice('Viewer could not open slide: '+e.message));
+  const opened=viewer;
+  let warned=false;
+  function warnOnce(text){
+    if(warned||viewer!==opened)return;
+    warned=true;
+    const warning=el('strong',' · '+text);
+    warning.setAttribute('role','alert');$('geometry').append(warning);
+  }
+  viewer.addHandler('open-failed',e=>warnOnce('Viewer could not open the slide. '+e.message));
+  viewer.addHandler('tile-load-failed',()=>warnOnce('Some slide tiles failed to load. Check the original file and reopen the slide before review.'));
   if(typeof initIhcForSlide==='function'&&(typeof workflowMode==='undefined'||workflowMode==='ihc'))initIhcForSlide();
   if(typeof onWorkflowSlide==='function')onWorkflowSlide(info);
 }
@@ -129,17 +200,54 @@ function renderJob(){
   setActivity('run',active?$('phase').textContent+' · '+$('progresslabel').textContent+' · '+(job.models||[]).map(m=>m.phase||'').filter(Boolean).join(' / '):null);
 }
 async function poll(){if(!job)return;try{job=await api(`/api/runs/${job.id}`);renderJob();if(['queued','preparing','running'].includes(job.status)){pollTimer=setTimeout(poll,1200);}else{await refreshConfig();}}catch(e){notice(e.message);}}
-action('browse',async()=>{const button=$('browse');button.disabled=true;try{notice('Select your WSI in the Windows file dialog.');const result=await api('/api/browse',{});if(result.path){$('path').value=result.path;await openSlideFile();$('message').hidden=true;}else{$('message').hidden=true;}}finally{button.disabled=false;}});
-// An empty Open WSI field should open the picker, not attempt to decode the current folder.
-async function openSlideFile(){if(maskDirty||regionDirty||regionDraft.length)throw Error('Save or discard the current edits before opening another slide.');$('message').hidden=true;clearTimeout(pollTimer);job=null;currentGeo=null;$('phase').textContent='Ready to review tissue mask';$('progresslabel').textContent='—';$('progressbar').style.width='0%';$('coverageinfo').textContent='Review and save the tissue mask before preparation.';$('fingerprint').textContent='Bundle fingerprint appears after preparation';$('callestimate').textContent='—';$('agreement').textContent='AWAITING ANALYSIS';$('cancel').disabled=true;$('reads').replaceChildren(el('div','Prepare the slide to start a new analysis.','read-empty'));$('analyze').disabled=true;$('export').classList.add('disabled');$('overlaymodel').replaceChildren(new Option('No model annotations',''));const manual=$('mppx').value&&$('mppy').value?[Number($('mppx').value),Number($('mppy').value)]:null;const info=await api('/api/slides',{path:$('path').value,manual_mpp:manual});activateSlide(info);$('additionalcontext').value='';$('additionalcontext').disabled=false;if(workflowMode==='local')return;await refreshConfig();$('loadprepared').hidden=!config.runs.some(r=>r.slide_id===slide?.id&&['prepared','partial','cancelled','interrupted','complete'].includes(r.status));}
-action('open',()=>{$('path').value.trim()?openSlideFile().catch(e=>notice(e.message)):$('browse').click();});action('addmodel',()=>addModel());
+async function openSlideFile(browse=false){
+  if(maskDirty||regionDirty||regionDraft.length)throw Error('Save or discard the current edits before opening another slide.');
+  const controls=['browse','open','path','mppx','mppy'].map($).filter(c=>!c.disabled);
+  for(const control of controls)control.disabled=true;
+  try{
+    let path=$('path').value.trim();
+    if(browse||!path){
+      notice('Select a slide or image in the file dialog.');
+      path=(await api('/api/browse',{})).path;
+      $('message').hidden=true;
+      if(!path)return;
+    }
+    const manual=manualSpacing(path);
+    let info;
+    try{
+      info=await api('/api/slides',{path,manual_mpp:manual});
+    }catch(error){
+      if(!slide){setSlideInputs(path,manual||[]);throw error;}
+      restoreSlideInputs(slide);
+      throw Error(error.message+' The previous slide remains open.');
+    }
+    // Keep the previous viewer and report intact until the new source is registered.
+    $('message').hidden=true;clearTimeout(pollTimer);job=null;currentGeo=null;
+    $('phase').textContent='Ready to review tissue mask';
+    $('progresslabel').textContent='—';$('progressbar').style.width='0%';
+    $('coverageinfo').textContent='Review and save the tissue mask before preparation.';
+    $('fingerprint').textContent='Bundle fingerprint appears after preparation';
+    $('callestimate').textContent='—';$('agreement').textContent='AWAITING ANALYSIS';
+    $('cancel').disabled=true;$('reads').replaceChildren(el('div','Prepare the slide to start a new analysis.','read-empty'));
+    $('analyze').disabled=true;$('export').classList.add('disabled');
+    $('overlaymodel').replaceChildren(new Option('No model annotations',''));
+    activateSlide(info,path);
+    $('additionalcontext').value='';$('additionalcontext').disabled=false;
+    if(workflowMode==='local')return;
+    await refreshConfig();
+    $('loadprepared').hidden=!config.runs.some(r=>r.slide_id===slide?.id&&['prepared','partial','cancelled','interrupted','complete'].includes(r.status));
+  }finally{for(const control of controls)control.disabled=false;}
+}
+action('browse',()=>openSlideFile(true));
+action('open',()=>openSlideFile());
+action('addmodel',()=>addModel());
 action('prepare',async()=>{if(!slide)return;if($('usemask').checked&&(!tissueMask?.reviewed||maskDirty))throw Error('Review the tissue mask and click Save reviewed mask first.');if(!previewPlanHash)throw Error('Preview proposed batch first.');const result=await api('/api/prepare',{field_settings:fieldSettings(),preview_plan_hash:previewPlanHash,slide_id:slide.id,organ:$('organ').value,additional_context:$('additionalcontext').value.trim(),menu:$('menu').value,target_mpp:$('magnification').value==='native'?'native':Number($('magnification').value),batch_size:Number($('batchsize').value),filter_blank:$('blank').checked,mask_revision:$('usemask').checked?tissueMask.revision:null});job={id:result.id};currentGeo=null;await poll();});
 action('analyze',async()=>{if(job.models?.length&&$('additionalcontext').value.trim()!==(job.additional_context||'')&&!confirm('The additional information changed. Start a fresh model analysis using the prepared images? New API charges apply. Previous answers remain in exported run history.'))return;const cap=Number($('budget').value);const planned=job.estimated_calls_per_model||0;if(!Number.isInteger(cap)||cap<Math.max(1,planned)){$('budgethelp').textContent=`This slide needs ${planned} calls per model. Enter a cap of at least ${Math.max(1,planned)}; allow extra for retries.`;$('budget').scrollIntoView({block:'center'});$('budget').focus();$('budget').select();throw Error('Increase the attempt cap beside the Analyze button. No new preparation is needed.');}const models=selectedModels();if(!models.length||models.some(m=>!m.model))throw Error('Select models and enter each exact model ID.');await api(`/api/runs/${job.id}/start`,{models,max_calls:Number($('budget').value),max_output_tokens:8000,concurrency:$('parallel').checked?Number($('concurrency').value):1,reuse_completed:$('reuse').checked,additional_context:$('additionalcontext').value.trim()});await poll();});
 action('cancel',async()=>{await api(`/api/runs/${job.id}/cancel`,{});notice('Cancellation requested. An in-flight API request may finish and incur cost.');});
 action('home',()=>viewer?.viewport.goHome());action('zoomin',()=>viewer?.viewport.zoomBy(1.5));action('zoomout',()=>viewer?.viewport.zoomBy(1/1.5));
 for(const id of ['showgrid','showrejected','overlaystage'])$(id).addEventListener('change',drawOverlays);
 $('overlaymodel').addEventListener('change',()=>loadGeo().catch(e=>notice(e.message)));
-$('history').addEventListener('change',async()=>{if(!$('history').value)return;try{clearTimeout(pollTimer);job=await api(`/api/runs/${$('history').value}`);currentGeo=null;activateSlide(await api(`/api/slides/${job.slide_id}`));$('organ').value=job.organ;$('additionalcontext').value=job.additional_context||'';$('menu').value=job.menu;$('magnification').value=String(job.settings.target_mpp);$('batchsize').value=job.settings.batch_size;if(job.settings.field_settings){const fs=job.settings.field_settings;$('fieldmode').value=fs.mode;setFieldSizes();$('fieldsize').value=fs.size;$('fieldoutput').value=fs.output_edge;$('fielddetail').checked=fs.detail;$('fieldoverlap').value=fs.overlap||0;$('secondpass').checked=Boolean(fs.second_pass);$('secondmag').value=String(fs.second_pass||10);updateFieldHint();}$('blank').checked=job.settings.filter_blank;$('budget').value=job.max_calls_per_model||500;$('parallel').checked=(job.concurrency||1)>1;$('concurrency').value=String(job.concurrency>1?job.concurrency:4);$('reuse').checked=true;if(job.models.length){$('models').replaceChildren();for(const m of job.models)addModel(m.provider,m.model);}await poll();}catch(e){notice(e.message);}});
+$('history').addEventListener('change',async()=>{if(!$('history').value)return;try{const next=await api(`/api/runs/${$('history').value}`),info=await api(`/api/slides/${next.slide_id}`);clearTimeout(pollTimer);job=next;currentGeo=null;activateSlide(info);$('organ').value=job.organ;$('additionalcontext').value=job.additional_context||'';$('menu').value=job.menu;$('magnification').value=String(job.settings.target_mpp);$('batchsize').value=job.settings.batch_size;if(job.settings.field_settings){const fs=job.settings.field_settings;$('fieldmode').value=fs.mode;setFieldSizes();$('fieldsize').value=fs.size;$('fieldoutput').value=fs.output_edge;$('fielddetail').checked=fs.detail;$('fieldoverlap').value=fs.overlap||0;$('secondpass').checked=Boolean(fs.second_pass);$('secondmag').value=String(fs.second_pass||10);updateFieldHint();}$('blank').checked=job.settings.filter_blank;$('budget').value=job.max_calls_per_model||500;$('parallel').checked=(job.concurrency||1)>1;$('concurrency').value=String(job.concurrency>1?job.concurrency:4);$('reuse').checked=true;if(job.models.length){$('models').replaceChildren();for(const m of job.models)addModel(m.provider,m.model);}await poll();}catch(e){notice(e.message);}});
 (async()=>{try{await refreshConfig();let count=0;for(const [p,info]of Object.entries(config.providers))for(const model of info.models){addModel(p,model);count++;}if(!count&&config.runs.length){const last=await api(`/api/runs/${config.runs[0].id}`);for(const m of last.models||[])if(config.providers[m.provider]){addModel(m.provider,m.model);count++;}}if(!count){addModel('openai');}}catch(e){notice(e.message);}})();
 function updateMaskControls(){
   const active=job&&['queued','preparing','running'].includes(job.status);
@@ -259,7 +367,10 @@ action('cacheinspect',async()=>{const data=await api('/api/cache');$('cachenote'
 // The profile launcher never changes legacy Open/Uterine settings or schedules an analysis.
 document.addEventListener('DOMContentLoaded',()=>{
   const choice=$('heProtocolChoice'),launch=$('heProtocolOpen'),hint=$('heProtocolNote');
-  const sid=new URLSearchParams(location.search).get('he_slide');
+  const params=new URLSearchParams(location.search);
+  const maskReview=params.has('he_slide');
+  const sid=maskReview?params.get('he_slide'):params.get('slide');
+  if(params.has('open_failed'))notice('The selected slide could not be opened. Check the file and reader status, then use the slide picker to try again.');
   let loading=false;
   function explain(){
     launch.textContent=choice.value?'Open selected profile ↗':'Open Protocols ↗';
@@ -296,13 +407,14 @@ document.addEventListener('DOMContentLoaded',()=>{
   window.addEventListener('focus',catalog);
   catalog();
   if(!sid)return;
-  // A registered slide can be opened from Protocols for local mask review.
+  // A local launcher or Protocols can open a registered slide by its ID.
   (async()=>{
     if(!/^[a-f0-9]{32}$/.test(sid))throw Error('Invalid registered slide ID.');
     if(workflowMode!=='he')await setWorkflow('he');
     const info=await api('/api/slides/'+sid);
     if(info.id!==sid||workflowMode!=='he'||slide||activities.has('open')||activities.has('browse'))return;
     activateSlide(info);
+    if(!maskReview)return;
     const panel=document.querySelector('.mask-panel');
     panel.open=true;panel.scrollIntoView({block:'nearest'});
     notice('Review the tissue boundary and save the mask. Then return to your study in Protocols.');

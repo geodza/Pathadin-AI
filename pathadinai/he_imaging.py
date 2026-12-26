@@ -1,6 +1,6 @@
 """Calibrated H&E grids shared across views, with immutable lossless inputs.
 
-Coordinates refer to uncropped OpenSlide level zero. Source rectangles use
+Coordinates refer to the slide reader's uncropped level zero. Source rectangles use
 half-open bounds. Neither the tissue mask nor the locator is a diagnostic label.
 """
 from bisect import bisect_right
@@ -15,7 +15,7 @@ from PIL import Image, ImageChops, ImageDraw
 from scipy.ndimage import label
 
 from .fields import render
-from .protocol import canonical, digest
+from .protocol import canonical, digest, slide_provenance
 from .slide import png, rgb
 from .tissue_mask import encode
 
@@ -244,8 +244,7 @@ def plan_geometry(slide, mask, protocol, slide_key, views=None):
         coverage = {k:m for k,m in coverage.items() if k in requested}
         links = {}
     return dict(format_version='he-grids-1', slide_token=key, protocol_hash=digest(protocol),
-                slide=dict(dimensions=dimensions, mpp=mpp, mpp_source=info.get('mpp_source'),
-                           coordinate_frame='openslide_uncropped_level_zero'),
+                slide=dict(dimensions=dimensions, mpp=mpp, **slide_provenance(info)),
                 mask={k:mask.metadata.get(k) for k in ('revision','sha256','reviewed','mask_dimensions',
                                                        'slide_dimensions','selected_fraction','algorithm')},
                 fragment_count=int(n_fragments), grids=coverage, fields=fields, links=links,

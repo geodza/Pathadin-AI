@@ -1,6 +1,6 @@
 # Pathadin AI
 
-**Whole-slide image analysis for pathology research** · Version 5.1.0
+**Whole-slide image analysis for pathology research** · Version 5.2.0
 
 Open a digital slide, mark the tissue of interest, run a local detector and review its predictions at the original slide coordinates. Pathadin uses a Python service on your computer and a browser-based viewer.
 
@@ -29,6 +29,10 @@ For a command-line setup, run the following commands in the repository folder.
 py -3.12 setup.py
 .\.venv\Scripts\python.exe launch.py
 ```
+
+**Philips iSyntax** slides open directly in the viewer. Choose the original `.isyntax` using the file picker next to **Slide or image**, or include it in a folder scan. For an existing installation run **UPDATE DEPENDENCIES.bat** once, then restart. See [iSyntax setup and checks](docs/ISYNTAX.md) for calibration, image coordinates and verification.
+
+You can also drag a slide onto **START PATHADIN.bat** while the app is closed. This opens the viewer directly with the selected slide. Opening a file starts no analysis.
 
 OpenSlide reads supported whole-slide files, including SVS, MRXS, NDPI and compatible pyramidal TIFFs. Keep each MRXS file together with its companion directory. Ordinary JPEG and PNG images also work. Physical measurements and local model runs require calibration.
 
@@ -83,6 +87,6 @@ The device selector offers CUDA after a successful runtime check. Consult the [O
 
 ## Acknowledgements
 
-Pathadin uses [OpenSlide](https://openslide.org/) for slide access and [OpenSeadragon](https://openseadragon.github.io/) for viewing. The viewer's [licence](static/vendor/LICENSE-OpenSeadragon.txt) is included.
+Pathadin reads slides with [OpenSlide](https://openslide.org/) and [pyisyntax](https://github.com/anibali/pyisyntax) backed by [libisyntax](https://github.com/amspath/libisyntax). [OpenSeadragon](https://openseadragon.github.io/) displays the slides. The viewer's [licence](static/vendor/LICENSE-OpenSeadragon.txt) is included.
 
 The 20× integration adapts the [SoftCTM](https://github.com/lely475/SoftCTM) workflow by Lydia Anette Schoenpflug and Viktor Hendrik Koelzer. Pathadin processes overlapping tiles independently and retains detections according to the tile containing their centres. The authors' reference implementation averages overlapping probability maps, so results may differ at tile boundaries. See the [upstream licence](LICENSE-SoftCTM.txt) and [OCELOT dataset description](https://lunit-io.github.io/research/ocelot_dataset/).

@@ -4,7 +4,7 @@ const {spawn}=require('node:child_process'),{createInterface}=require('node:read
 const {JSDOM,VirtualConsole}=require('jsdom');
 const py=spawn(process.env.PATHADIN_PYTHON || 'python',['-B','-u',path.join(__dirname,'client.py')],{cwd:__dirname,windowsHide:true,stdio:['pipe','pipe','inherit']});
 let ticket=0,live=true;
-const callbacks=new Map(),api=[],errors=[],sources=[],windows=[];
+const callbacks=new Map(),api=[],errors=[],sources=[],windows=[],previewEvents=[];
 py.on('close',code=>{live=false;for(const cb of callbacks.values())cb.reject(new Error('Bridge terminated with status '+code));if(code!==0)process.exitCode=1;});
 createInterface({input:py.stdout}).on('line',line=>{
  let response;
@@ -42,7 +42,8 @@ async function load(url){
  w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
  w.OpenSeadragon=(opts)=>{
    const container=d.createElement('div');(opts.element??d.getElementById(opts.id)).append(container);if(opts.tileSources)sources.push(opts.tileSources);
-   const handlers={};return {container,world:{getItemCount(){return 0;}},addHandler(k,v){handlers[k]=v;},destroy(){container.remove();},
+   const handlers={};if(opts.tileSources)previewEvents.push(handlers);
+   return {container,world:{getItemCount(){return 0;}},addHandler(k,v){handlers[k]=v;},destroy(){container.remove();},
       async open(src){let img=await localFetch(typeof src==='string'?src:src.url);if(img.status===200)handlers.open();else handlers['open-failed']();}};
  };
  w.addEventListener('error',e=>errors.push(e.error));
@@ -131,6 +132,10 @@ async function exercise(){
  assert(sources.length);assert.equal((await localFetch(sources.at(-1))).status,200);
  const manifest=JSON.parse(api.find(x=>x.url.includes('/manifest/')).content);
  const viewer=q('#imageViewer'),metrics=all('.hp-kpi b').map(b=>b.textContent);
+ const reportTileFailure=previewEvents.at(-1)['tile-load-failed'];
+ reportTileFailure();reportTileFailure();
+ assert.equal(viewer.querySelectorAll('.hp-bad[role=alert]').length,1);
+ assert.match(viewer.querySelector('.hp-bad[role=alert]').textContent,/tiles failed to load/);
  assert.equal(metrics[0],String(manifest.views.combined.field_ids.length));
  const maskRequest='/api/slides/'+sources[0].split('/')[3]+'/mask.png?revision='+manifest.mask.revision;
  assert.equal((await localFetch(maskRequest)).status,200);

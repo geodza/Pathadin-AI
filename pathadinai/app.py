@@ -45,6 +45,7 @@ from typing import Literal
 from typing import Annotated
 
 from .slide import Slide, OPENSLIDE_ERROR
+from .isyntax_reader import reader_status as isyntax_status, signature as isyntax_signature
 
 from .engine import Engine
 
@@ -118,6 +119,14 @@ def get_slide(sid):
 
     if sid not in registry: raise HTTPException(404,'Unknown slide')
 
+    record = registry[sid]
+    if str(record.get('path','')).lower().endswith('.isyntax'):
+        try:
+            if isyntax_signature(Path(record['path'])) != record.get('source_signature'):
+                raise HTTPException(409,'iSyntax file changed. Register the slide again to obtain a new slide ID.')
+        except OSError as exc:
+            raise HTTPException(404,'The original Philips iSyntax file is unavailable.') from exc
+
     if sid not in slides:
 
         r = registry[sid]
@@ -155,7 +164,7 @@ def is_research_fixture(entry):
 
 def config():
 
-    return {'providers':configured(),'openslide_error':OPENSLIDE_ERROR,
+    return {'providers':configured(),'openslide_error':OPENSLIDE_ERROR,'isyntax':isyntax_status(),
 
             'slides':[{'id':sid,'name':v['name']} for sid,v in list(registry.items()) if not is_research_fixture(v)],
 
@@ -192,7 +201,13 @@ def open_slide(body:OpenInput):
 
             source = Path(slide.path)
 
-            signature = [source.stat().st_size,source.stat().st_mtime_ns]
+            try:
+                stat = source.stat()
+            except OSError as exc:
+                raise HTTPException(404,'The original slide became unavailable while opening.') from exc
+            signature = [stat.st_size,stat.st_mtime_ns]
+            if source.suffix.lower() == '.isyntax' and slide.handle.stamp != signature:
+                raise HTTPException(409,'The iSyntax file changed while opening. Try again when the file is complete.')
 
             if source.suffix.lower() == '.mrxs':
 

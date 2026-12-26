@@ -312,7 +312,15 @@
         maskImage.src=maskURL;
       }
       viewer.addHandler('open',()=>{paint();if(focused.size)locate(chosen);});
-      viewer.addHandler('open-failed',()=>note(coverageBlock,'The slide source could not be opened.').classList.add('hp-bad'));
+      let warned=false;
+      function warnOnce(text){
+        if(warned||disposed)return;
+        warned=true;
+        const warning=note(coverageBlock,text);
+        warning.classList.add('hp-bad');warning.setAttribute('role','alert');
+      }
+      viewer.addHandler('open-failed',()=>warnOnce('The slide source could not be opened.'));
+      viewer.addHandler('tile-load-failed',()=>warnOnce('Some slide tiles failed to load. Check the original file and reopen the preview before review.'));
       viewer.addHandler('animation',paint);viewer.addHandler('animation-finish',paint);viewer.addHandler('resize',paint);
       viewer.addHandler('canvas-click',e=>{
         if(!e.quick||!viewer.world.getItemCount())return;

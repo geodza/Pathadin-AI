@@ -19,7 +19,8 @@ from starlette.background import BackgroundTask
 
 from . import ihc
 from .fields import render
-from .protocol import canonical, digest
+from .local_jobs import _csv_text, _signature
+from .protocol import canonical, digest, same_reader, slide_provenance
 from .slide import png
 
 
@@ -174,6 +175,18 @@ def install(app, DATA, get_slide, mask_store, start):
     def field_folder(rid, index):
         return folder(rid)/f'field-{index:06d}'
 
+    def checked_slide(record):
+        slide = get_slide(record['slide_id'])
+        frozen = record['slide']
+        info = slide.info()
+        if (not same_reader(frozen, info) or frozen['dimensions'] != list(slide.dimensions)
+                or frozen['mpp'] != info['mpp']):
+            raise ValueError('Slide dimensions, reader or calibration changed. Create a new IHC preview.')
+        if 'source_signature' in record:
+            if _signature(slide) != record['source_signature']:
+                raise ValueError('The slide file changed. Create a new IHC preview.')
+        return slide
+
     def process(record, index):
         from PIL import Image
         import tifffile
@@ -181,7 +194,7 @@ def install(app, DATA, get_slide, mask_store, start):
         if shutil.disk_usage(root).free < 512*1024*1024:
             raise ValueError('Less than 512 MB free. Free disk space, then resume this IHC run.')
         s = ihc.Settings(**record['settings'])
-        slide = get_slide(record['slide_id'])
+        slide = checked_slide(record)
         field = checked_field(record, index)
         target = field_folder(record['id'], index)
         target.mkdir(exist_ok=True)
@@ -411,6 +424,8 @@ def install(app, DATA, get_slide, mask_store, start):
                       'regions': regions['regions'], 'region_revision': regions['revision'],
                       'tissue_mask': tissue.metadata if tissue else None, 'hotspot': hotspot,
                       'protocol': selected_protocol if body.settings.workflow_mode == 'automatic' else {'rule': body.settings.scoring, 'label': 'Manual area and settings'}}
+            if frozen['slide'].get('coordinate_frame') == 'isyntax_uncropped_level_zero':
+                frozen['source_signature'] = _signature(slide)
             import importlib.metadata
             frozen['dependencies'] = {name: importlib.metadata.version(name) for name in ('numpy', 'scipy', 'scikit-image', 'pillow')}
             rid = uuid.uuid4().hex
@@ -474,6 +489,11 @@ def install(app, DATA, get_slide, mask_store, start):
                 return public(record)
             if record['algorithm'] != ihc.ALGORITHM:
                 raise HTTPException(409, 'Nucleus detection has changed. Create a new preview and count again to include the updated negative-nucleus detection. This saved result is kept; old and new fields will not be mixed.')
+            if 'source_signature' in record:
+                try:
+                    checked_slide(record)
+                except (ValueError, OSError) as exc:
+                    raise HTTPException(409, str(exc)) from exc
             active.add(rid)
             cancel.discard(rid)
             record.pop('error', None)
@@ -640,6 +660,8 @@ def install(app, DATA, get_slide, mask_store, start):
             if rid in active:
                 raise HTTPException(409, 'Stop counting before exporting a consistent snapshot')
         target = folder(rid)/('export-'+uuid.uuid4().hex+'.zip')
+        provenance = slide_provenance(record['slide'])
+        metadata = [_csv_text(value) if value is not None else '' for value in provenance.values()]
         try:
             with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr('run.json', canonical(record))
@@ -658,13 +680,12 @@ def install(app, DATA, get_slide, mask_store, start):
                 with archive.open('cells.csv', 'w') as raw:
                     with io.TextIOWrapper(raw, encoding='utf-8', newline='') as text:
                         writer = csv.writer(text)
-                        writer.writerow(['field', 'cell_id', 'marker', 'compartment', 'x_level0', 'y_level0', 'area', 'area_unit', 'mean_dab_od', 'automatic_class', 'reviewed_class', 'excluded', 'membrane_coverage', 'membrane_complete', 'membrane_pattern', 'stained_pixels', 'measurement_pixels', 'mask_reviewed', 'outside_hotspot_sample'])
+                        writer.writerow(['field', 'cell_id', 'marker', 'compartment', 'x_level0', 'y_level0', 'area', 'area_unit', 'mean_dab_od', 'automatic_class', 'reviewed_class', 'excluded', 'membrane_coverage', 'membrane_complete', 'membrane_pattern', 'stained_pixels', 'measurement_pixels', 'mask_reviewed', 'outside_hotspot_sample', *provenance])
                         for index in sorted(record['completed']):
                             result = read_result(record, index)
                             for c in rows(record, index, result):
-                                marker = record['marker']
-                                if marker.lstrip().startswith(('=', '+', '-', '@')):marker = "'"+marker
-                                writer.writerow([index, c['id'], marker, record['settings']['profile'], *c['centroid'], c['area'], result['area_unit'], c['mean_dab_od'], c['automatic_intensity'], c['intensity'], c['excluded'], c['ring_completeness'], c.get('membrane_complete'), c.get('membrane_pattern'), c.get('stained_pixels'), c.get('measurement_pixels'), c.get('mask_reviewed', False), c.get('sampled_out', False)])
+                                marker = _csv_text(record['marker'])
+                                writer.writerow([index, c['id'], marker, record['settings']['profile'], *c['centroid'], c['area'], result['area_unit'], c['mean_dab_od'], c['automatic_intensity'], c['intensity'], c['excluded'], c['ring_completeness'], c.get('membrane_complete'), c.get('membrane_pattern'), c.get('stained_pixels'), c.get('measurement_pixels'), c.get('mask_reviewed', False), c.get('sampled_out', False), *metadata])
                 for index in sorted(record['completed']):
                     source = field_folder(rid, index)
                     prefix = source.name+'/'
@@ -693,7 +714,9 @@ def install(app, DATA, get_slide, mask_store, start):
                                  'properties': {k: v for k, v in c.items() if k != 'points'},
                                  'geometry': {'type': 'Polygon', 'coordinates': [c['points'] if c['points'][0] == c['points'][-1] else c['points']+[c['points'][0]]]}}
                                 for c in cells]
-                    archive.writestr(prefix+'cells.geojson', canonical({'type': 'FeatureCollection', 'coordinate_system': 'level-zero pixels; top-left origin', 'features': features}))
+                    archive.writestr(prefix+'cells.geojson', canonical({'type': 'FeatureCollection',
+                        'coordinate_system': 'level-zero pixels; top-left origin', **provenance,
+                        'dimensions':record['slide']['dimensions'], 'mpp':record['slide']['mpp'], 'features':features}))
                 if (folder(rid)/'tissue-mask.png').exists():
                     archive.write(folder(rid)/'tissue-mask.png', 'tissue-mask.png')
             return FileResponse(target, filename=f'Pathadin-IHC-{rid[:8]}.zip', background=BackgroundTask(target.unlink, missing_ok=True))

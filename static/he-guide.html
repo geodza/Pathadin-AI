@@ -16,7 +16,7 @@ table{border-collapse:collapse;line-height:1.45;width:100%;margin:16px 0;text-al
 footer{padding-top:18px;font-size:14px} @media(max-width:550px){body{font-size:15px}td,th{padding:8px}ol,ul{padding-left:20px}}
 @media print{body,header{background:white;color:black}header{padding:0}header p{color:black}header nav,footer{display:none}main{width:100%;margin:0}tr,li,aside,pre{break-inside:avoid}h2,h3{break-after:avoid}pre{color:black}}
 </style></head>
-<body><header><b>Pathadin AI <span>5.1.0 &nbsp; / &nbsp; Research use only</span></b>
+<body><header><b>Pathadin AI <span>5.2.0 &nbsp; / &nbsp; Research use only</span></b>
 <h1>From an index slide to a reviewed result</h1>
 <p>Inspect a registered slide locally, plan a study and collect independent assessments of the reference diagnosis and the evidence cited by each model.</p>
 <nav aria-label="Guide"><a href="#preflight">Local preflight</a><a href="#design">Study design</a><a href="#inspect">Slide review</a><a href="#run">Readings</a><a href="#review">Blind review</a><a href="#export">Tables &amp; export</a></nav></header>
@@ -31,6 +31,7 @@ footer{padding-top:18px;font-size:14px} @media(max-width:550px){body{font-size:1
 <li>Under <strong>Cases &amp; preview</strong>, select <strong>Refresh masks</strong> and then <strong>Prepare</strong>. Inspect the grids, links, exact PNGs, request sizes and planned calls. Use <strong>Inspect</strong> to reopen the preview.</li></ol>
 <aside><strong>Stop here for a local check.</strong> Preflight produces no model diagnosis. External analysis requires separate authorisation under <strong>Reading queue</strong>.</aside></section>
 <section id="design"><h2>2 &nbsp; Define a study</h2>
+<p>For Philips iSyntax, choose the original <code>.isyntax</code> file in <strong>Slide viewer</strong>. Verify the reader, pyramid levels and X/Y calibration, then inspect representative fields at native resolution. The study uses the whole-slide image. Scanner labels, barcodes and the separate macro image stay outside the image plan.</p>
 <h3>Choose the rules before enrolling cases</h3>
 <p>For a different organ, duplicate <strong>Custom H&amp;E</strong>. Enter the organ, material and question. Set class codes, definitions, mixed-finding priority and the abstention rule. For open text, decide in advance how you will handle spelling and synonyms. Review the grids, all three prompts and model settings. Keep labelled examples, case-specific history and diagnoses out of zero-shot prompts.</p>
 <p>Use <strong>Export</strong> to retain a draft as JSON or YAML. <strong>Freeze version</strong> stores a permanent snapshot and its SHA-256. Edit a frozen profile to create a new version. Each study retains its original snapshot.</p>

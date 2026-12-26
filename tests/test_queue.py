@@ -7,6 +7,17 @@ from offline_fixtures import mock_call
 from pathadinai.queue import scan_folder
 
 class FolderTests(unittest.TestCase):
+ def test_isyntax_scan_preserves_paths_and_matches_mixed_case(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp).resolve()
+   nested=root/'nested'
+   nested.mkdir()
+   slides=[root/'first.isyntax',root/'Second.ISYNTAX',nested/'Näide case.iSyntax']
+   for path in [*slides,root/'first.isyntax.bak',nested/'other.isyntax.tmp']:
+    path.touch()
+   self.assertEqual(scan_folder(tmp),list(map(str,slides[:2])))
+   self.assertEqual(scan_folder(tmp,True),sorted(map(str,slides),key=str.casefold))
+
  def test_mrxs_companions_not_scanned(self):
   with tempfile.TemporaryDirectory() as tmp:
    p=Path(tmp);(p/'case.mrxs').write_bytes(b'');(p/'case').mkdir();(p/'case'/'internal.jpg').write_bytes(b'');(p/'other.png').write_bytes(b'');(p/'nested').mkdir();(p/'nested'/'real.svs').write_bytes(b'')

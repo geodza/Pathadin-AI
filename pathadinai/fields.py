@@ -219,6 +219,9 @@ def render(slide,rect,size):
 
     with slide.lock:
 
+        if getattr(slide,'isyntax',False):
+            return slide.handle.render(rect,(ow,oh))
+
         if slide.raster:
 
             return slide.image.resize((ow,oh),Image.Resampling.LANCZOS,box=(x,y,x+w,y+h))

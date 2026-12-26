@@ -87,13 +87,20 @@ vm.createContext(context);vm.runInContext(code,context);
   vm.runInContext(workspace.slice(workspace.indexOf('function restoreSlideNavigation()'),workspace.indexOf('function requireRegionDrawingAllowed()')),context);
   vm.runInContext("ihcDrafts=[];ihcRun=null;ihcField=null;ihcDirty=false;slide={id:'he-slide',mpp:[.5,.5]};job={id:'he-run'}",context);
   nodes.get('path').value='he.svs';nodes.get('organ').value='Uterus';
+  const app=fs.readFileSync(path.join(root,'static/app.js'),'utf8');
+  vm.runInContext(app.slice(app.indexOf('const slidePaths='),app.indexOf('function showISyntaxStatus(')),context);
+  vm.runInContext("setSlideInputs('he.svs',[0.25,0.3])",context);
   vm.runInContext(fs.readFileSync(path.join(root,'static/workflow.js'),'utf8'),context);
   await vm.runInContext("setWorkflow('ihc')",context);
   assert.equal(context.document.body.dataset.workflow,'ihc');assert.equal(context.slide,null);
+  assert.equal(nodes.get('mppx').value,'');assert.equal(nodes.get('mppy').value,'');
   context.slide={id:'ihc-slide',mpp:[.5,.5]};nodes.get('path').value='ihc.svs';nodes.get('organ').value='Breast';
+  vm.runInContext("setSlideInputs('ihc.svs',[0.5,0.6])",context);
   await vm.runInContext("setWorkflow('he')",context);
+  assert.equal(nodes.get('mppx').value,'0.25');assert.equal(nodes.get('mppy').value,'0.3');
   assert.equal(context.slide.id,'he-slide');assert.equal(context.job.id,'he-run');assert.equal(nodes.get('organ').value,'Uterus');
   await vm.runInContext("setWorkflow('ihc')",context);
+  assert.equal(nodes.get('mppx').value,'0.5');assert.equal(nodes.get('mppy').value,'0.6');
   assert.equal(context.slide.id,'ihc-slide');assert.equal(nodes.get('organ').value,'Breast');assert.equal(nodes.get('path').value,'ihc.svs');
   // A real HTML select becomes empty when assigned an absent option. The API
   // deduplicates names without regard to case, so typing "er" beside "ER"
@@ -146,7 +153,6 @@ vm.createContext(context);vm.runInContext(code,context);
   nodes.get('ihcworkflow').value='manual';nodes.get('ihcscope').value='region';nodes.get('ihcquickmarker').value='p53';
   await assert.rejects(nodes.get('ihcpreview').handler,/PREVIEW_CAPTURED/);
   assert.equal(previewBodies.at(-1).marker,'p53');assert.equal(previewBodies.at(-1).settings.workflow_mode,'manual');
-  const app=fs.readFileSync(path.join(root,'static/app.js'),'utf8');
   vm.runInContext(app.slice(app.indexOf('function apiErrorMessage('),app.indexOf('async function api(')),context);
   const message=vm.runInContext("apiErrorMessage([{type:'string_too_short',loc:['body','marker'],msg:'String should have at least 1 character',input:'',ctx:{min_length:1}}])",context);
   assert.match(message,/Enter the marker on this slide/);assert(!message.includes('string_too_short'));

@@ -8,12 +8,18 @@ from pathlib import Path
 
 from . import he_engine, he_imaging
 from .he_study import TERMINAL, new_id, read, save_json, valid_id, utc
-from .protocol import digest
+from .protocol import digest, slide_provenance
 
 
 def stamp(slide):
     from .local_jobs import _signature
-    return dict(signature=_signature(slide),dimensions=list(slide.dimensions),mpp=list(slide.mpp))
+    result = dict(signature=_signature(slide),dimensions=list(slide.dimensions),mpp=list(slide.mpp))
+    # Preserve the registration stamp of existing studies. iSyntax is new and
+    # requires the same reader and calibration source throughout the study.
+    provenance = slide_provenance(slide)
+    if provenance['coordinate_frame']=='isyntax_uncropped_level_zero':
+        result.update(provenance)
+    return result
 
 
 def result_brief(result):

@@ -12,12 +12,13 @@ function setIhcView(view){
 }
 function workflowSnapshot(){
   return {slide,job,currentGeo,path:$('path').value,organ:$('organ').value,context:$('additionalcontext').value,
+    manualSpacing:[$('mppx').value,$('mppy').value],
     bounds:viewer?.world.getItemCount()?viewer.viewport.getBounds(true):null,
     ihc:workflowMode==='ihc'?{run:ihcRun,field:ihcField,image:ihcImage,overlay:ihcOverlay,settings:ihcSettings(),marker:$('ihcmarker').value,quickMarker:$('ihcquickmarker').value,markers:$('ihcmarkers').value,dirty:ihcDirty}:null};
 }
 async function setWorkflow(mode){
   if(workflowChanging||mode===workflowMode)return;
-  if(ihcBusy||(typeof activities!=='undefined'&&['open','ihcpreview','ihcstart','regionsave','maskreset','ihcsavemask'].some(id=>activities.has(id))))throw Error('Wait for the current action to finish before switching tabs. Background counting can continue in another tab.');
+  if(ihcBusy||(typeof activities!=='undefined'&&['open','browse','ihcpreview','ihcstart','regionsave','maskreset','ihcsavemask'].some(id=>activities.has(id))))throw Error('Wait for the current action to finish before switching tabs. Background counting can continue in another tab.');
   if(regionDirty||regionDraft.length||maskDirty)throw Error('Save your area / tissue edits before switching tabs.');
   requireIhcSavedMask();
   workflowChanging=true;
@@ -34,9 +35,10 @@ async function setWorkflow(mode){
       saved={...workflowSessions.he,job:null,currentGeo:null,context:''};
     }
     job=saved?.job||null;currentGeo=saved?.currentGeo||null;
-    $('path').value=saved?.path||'';$('organ').value=saved?.organ||'';$('additionalcontext').value=saved?.context||'';
+    $('organ').value=saved?.organ||'';$('additionalcontext').value=saved?.context||'';
     if(saved?.slide){
       activateSlide(saved.slide);
+      setSlideInputs(saved.path,saved.manualSpacing);
       if(saved.bounds)viewer.addOnceHandler('open',()=>viewer.viewport.fitBounds(saved.bounds,true));
       if(mode==='he'&&job)await poll();
       if(mode==='ihc'&&saved.ihc){
@@ -47,9 +49,11 @@ async function setWorkflow(mode){
         if(ihcField){$('ihccanvaswrap').hidden=false;drawIhcCanvas();}
       }
     }else{
+      setSlideInputs(saved?.path||'',saved?.manualSpacing);
       if(viewer)viewer.destroy();viewer=null;slide=null;tissueMask=null;maskCanvas=null;maskLoading=false;
       regionData={revision:null,regions:[]};regionDirty=false;regionDraft=[];
-      $('viewer').replaceChildren(el('div',`Open a ${mode==='he'?'H&E':'stained IHC'} slide to begin.`,'workspace-empty'));
+      const emptyText=mode==='local'?'Open a slide or image to run a local model.':`Open a ${mode==='he'?'H&E':'stained IHC'} slide to begin.`;
+      $('viewer').replaceChildren(el('div',emptyText,'workspace-empty'));
       $('slidename').textContent=mode==='he'?'H&E slide':mode==='local'?'Slide source':'IHC slide';$('geometry').textContent='No slide open';$('slidebadge').textContent='NO SLIDE';
       if(mode==='ihc')initIhcForSlide();updateMaskControls();
     }
