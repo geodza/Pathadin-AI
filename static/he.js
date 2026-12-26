@@ -9,6 +9,7 @@
  const nice=v=>v?.replaceAll('_',' ')||'—';
  const keys=['Cases & preview','Blind review','Reading queue','Results & export'];
  let catalog,editor,snapshot,study,section=keys[0],watcher,cleanup,objectURLs=[],page=0,query='',mode='editor',fetchSerial=0;
+ let navigation=0,previewSerial=0,resultSerial=0;
  const ask=async(path,data,binary=false)=>{
    const opts={headers:{'x-pathadinai-token':token},cache:'no-store'};
    if(data!==undefined){opts.method='POST';opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(data);}
@@ -20,13 +21,17 @@
  const key=(extra='')=>'studies/'+study.id+extra;
  const act=(action,body={})=>ask(key('/actions'),{action,...body});
  const pending=()=>editor?.dirty()&&mode==='editor';
- function clean(){
+ function closePreview(){
+   ++previewSerial;
    if(cleanup){cleanup();cleanup=null;}
    for(const url of objectURLs)URL.revokeObjectURL(url);
-   objectURLs=[];clearTimeout(watcher);++fetchSerial;
+   objectURLs=[];
+ }
+ function clean(){
+   closePreview();clearTimeout(watcher);++fetchSerial;++resultSerial;
  }
  function switchMode(next){
-   clean();mode=next;message('');
+   ++navigation;clean();mode=next;message('');
    for(const id of ['desk','editor','setup'])$(id).hidden=id!==next;
    window.scrollTo(0,0);
  }
@@ -44,7 +49,15 @@
     ()=>{if(guard())return openStudy(d.id);},mode==='desk'&&study?.id===d.id)));
    if(!catalog.studies.length)$('studies').append(hint('Freeze a protocol to create the first study.'));
  }
- async function refresh(){catalog=await ask('catalog');library();}
+ async function refresh(){
+   catalog=await ask('catalog');library();
+   const picker=$('enSlide');
+   if(mode==='setup'&&picker){
+     const id=picker.value;
+     picker.replaceChildren(new Option('Choose a slide…',''),...(catalog.slides||[]).map(s=>new Option(s.name,s.id)));
+     if([...picker.options].some(o=>o.value===id))picker.value=id;
+   }
+ }
  function openProfile(p,frozen=null){
    switchMode('editor');snapshot=frozen;
    editor=profileEditor(p,frozen,{
@@ -74,7 +87,10 @@
  $('studyRefresh').onclick=safe(()=>reload());
  $('showProfile').onclick=()=>openProfile(study.snapshot.protocol,study.snapshot);
  async function openStudy(sid){
-   const next=await ask('studies/'+sid);study=next;
+   const request=++navigation;
+   const next=await ask('studies/'+sid);
+   if(request!==navigation)return;
+   study=next;
    switchMode('desk');section=keys[0];page=0;query='';library();desk();
  }
  async function reload(tab=section){
@@ -140,22 +156,22 @@
  }
  async function preview(c,selector,view,revision,coverage,focusIds){
    const container=$(selector);if(!container)return;
-   if(cleanup){cleanup();cleanup=null;}
-   for(const u of objectURLs)URL.revokeObjectURL(u);objectURLs=[];
-   const sid=study.id,generation=fetchSerial;
+   closePreview();
+   const sid=study.id,generation=previewSerial;
    const rev=revision||c.prepared?.revision;
    const tail=rev?'?revision='+encodeURIComponent(rev):'';
    const cid=encodeURIComponent(c.case_id);
    container.replaceChildren(hint('Opening saved field manifest…'));
    const manifest=await ask(key('/manifest/'+cid)+tail);
-   if(generation!==fetchSerial||study.id!==sid)return;
+   if(generation!==previewSerial||study.id!==sid)return;
    const choices=Object.keys(manifest.views);if(!choices.includes(view))view=choices[0];
    const bar=div('between',h('Field preview · '+c.case_id),
      div('row',label('View',select(choices.map(k=>[k,nice(k)]),view,v=>preview(c,selector,v,rev,null,[]))),
-       button('Close',()=>{if(cleanup){cleanup();cleanup=null;}container.replaceChildren();if(study.active)reload();})));
+       button('Close',()=>{closePreview();container.replaceChildren();if(study.active)reload();})));
    const canvas=div('protocol-preview');container.replaceChildren(bar,canvas);
    const getURL=async fid=>{
      const file=await ask('studies/'+sid+'/field/'+cid+'/'+encodeURIComponent(fid)+tail,undefined,true);
+     if(generation!==previewSerial)return null;
      const url=URL.createObjectURL(file);objectURLs.push(url);return url;
    };
    cleanup=drawProtocolPreview(canvas,{manifest,view,slideId:c.slide_id,imageURL:getURL,
@@ -223,8 +239,10 @@
    return new Promise(resolve=>{dlg.onclose=()=>resolve(dlg.returnValue==='confirm'&&c.checked);dlg.returnValue='cancel';dlg.showModal();});
  }
  async function inspect(row){
+   const request=++resultSerial,host=$('inspection');if(!host)return;
+   closePreview();host.replaceChildren(hint('Opening saved reading…'));
    const result=await ask(key('/result/'+row.run_id));
-   const host=$('inspection');if(!host)return;
+   if(request!==resultSerial||host!==$('inspection'))return;
    const c=study.cases.find(c=>c.case_id===row.case_id);
    const claimViewer=div('panel empty-hide');claimViewer.id='claimViewer';
    const card=panel(row.case_id+' · '+row.model_id+' · '+nice(row.view),

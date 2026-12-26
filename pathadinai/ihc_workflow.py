@@ -34,7 +34,7 @@ def hormone_estimate(summary, rule, eligible):
     return result
 
 
-def overview_search(slide, settings, regions, tissue=None):
+def overview_search(slide, settings, regions, tissue=None, *, include_hotspot=True):
     from . import ihc
     from PIL import Image
     np, ndi, color, *_ = ihc.dependencies()
@@ -45,6 +45,9 @@ def overview_search(slide, settings, regions, tissue=None):
     gate = np.asarray(ihc.region_mask(image.size, slide.dimensions, regions, settings.scope, settings.region_id, tissue)) > 0
     tissue_pixels = gate & (signal > .04) & (rgb.mean(axis=2) < .98)
     if not tissue_pixels.any():raise ValueError('No tissue was found in the search area. Select a region manually or adjust the image.')
+    scheduling = Image.fromarray(tissue_pixels.astype(np.uint8)*255)
+    if not include_hotspot:
+        return scheduling, None
     # Area-averaged DAB on a fixed overview window, not the strongest isolated pixel.
     g = ihc.geometry(slide, settings)
     window = [max(3, min(image.size[1-i], round(g['requested_field_size_px'][1-i]*image.size[1-i]/slide.dimensions[1-i]))) for i in range(2)]
@@ -53,7 +56,6 @@ def overview_search(slide, settings, regions, tissue=None):
     score = np.where(tissue_pixels & (fraction >= min(.2, float(fraction.max()))), numerator/np.maximum(fraction, .001), -1)
     y, x = np.unravel_index(np.argmax(score), score.shape)
     center = [(x+.5)*slide.dimensions[0]/image.width, (y+.5)*slide.dimensions[1]/image.height]
-    scheduling = Image.fromarray(tissue_pixels.astype(np.uint8)*255)
     return scheduling, {'center': center, 'method': 'DAB mean in tissue on an overview window; nearest 1,000 nuclei at counting resolution',
                         'overview_pixels': list(image.size), 'window_pixels': window[::-1], 'target_cells': 1000,
                         'note': 'An overview-guided hotspot candidate, not exhaustive cell-level optimization or a whole-slide average.'}

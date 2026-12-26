@@ -1,4 +1,4 @@
-# Pathadin AI 5.2.0 · H&E research review
+# Pathadin AI 5.2.1 · H&E research review
 
 **Research use only.** Pathadin AI stores the H&E protocol, planned readings, model responses and independent reviewer decisions separately. The study format is `he-study-1`. The software has not been clinically validated.
 

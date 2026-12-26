@@ -6,7 +6,7 @@ function element(tag){return {tag,style:{},attributes:{},children:[],setAttribut
 nodes.set('regionlist',{value:'r'});
 const item={imageToViewportRectangle:(...a)=>a,imageToViewportCoordinates:(x,y)=>({x,y})};
 const context={console,Error,Math,Boolean,Number,Promise,
-  slide:{id:'s',dimensions:[100000,200000]},maskLoading:false,tissueMask:null,maskCanvas:null,maskDirty:false,maskUndo:null,
+  maskRequest:0,slide:{id:'s',dimensions:[100000,200000]},maskLoading:false,tissueMask:null,maskCanvas:null,maskDirty:false,maskUndo:null,
   regionOverlay:null,regionHandles:[],regionMode:'pan',regionDraft:[],regionColors:{tumour:'#dc4761'},
   regionData:{regions:[{id:'r',kind:'tumour',points:[[10,10],[20,10],[20,20],[10,20]]}]},
   $:id=>nodes.get(id),document:{createElement:element,createElementNS:(ns,tag)=>element(tag)},

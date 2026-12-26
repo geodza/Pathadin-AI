@@ -132,6 +132,25 @@ class StudyTests(unittest.IsolatedAsyncioTestCase):
         p['annotations'].pop('wrong');self.store.import_readings(self.s['id'],r['key'],p);self.store.import_readings(self.s['id'],r['key'],p)
         self.assertEqual(len(self.store.load(self.s['id'])['annotations'][r['id']]),1)
 
+    def test_bad_reader_return_preserves_prior_state(self):
+        self.freeze()
+        r=self.store.add_reader(self.s['id'],'A','reference')
+        packet=dict(fingerprint=self.s['fingerprint'],reader_id=r['id'],
+                    annotations={active(self.s)[0]['id']:None})
+        for key in (None,'not-ascii-ä',r['key']):
+            with self.assertRaises(ValueError):
+                self.store.import_readings(self.s['id'],key,packet)
+        self.assertEqual(self.store.load(self.s['id'])['annotations'][r['id']],{})
+
+    def test_empty_manual_export_retains_valid_empty_collection(self):
+        from pathadinai.study_api import write_manual_cells
+        out=io.BytesIO()
+        with zipfile.ZipFile(out,'w') as archive:
+            write_manual_cells(archive,dict(fields=[],annotations={}),{})
+        with zipfile.ZipFile(out) as archive:
+            self.assertEqual(archive.read('manual-cells.csv').decode('utf-8-sig'),'')
+            self.assertEqual(json.loads(archive.read('manual-cells.geojson'))['features'],[])
+
     def test_partial_offline_return_does_not_invalidate_later_final_reading(self):
         self.freeze();r=self.store.add_reader(self.s['id'],'A','reference');fid=active(self.s)[0]['id']
         p=dict(fingerprint=self.s['fingerprint'],reader_id=r['id'],annotations={fid:self.annotation(False)})
@@ -166,6 +185,70 @@ class StudyTests(unittest.IsolatedAsyncioTestCase):
         self.store.cancelled.add(self.s['id']);await self.store.run(self.s['id'])
         self.assertTrue(all(c['status']=='pending' for c in self.store.load(self.s['id'])['calls'].values()))
         with self.assertRaisesRegex(ValueError,'at least'):self.store.begin(self.s['id'],1)
+
+    async def test_unsent_work_remains_pending_when_attempt_budget_runs_out(self):
+        self.freeze()
+        sid=self.s['id']
+        gate=asyncio.Event()
+        async def caller(*args,**kw):
+            if not gate.is_set():
+                gate.set()
+                await asyncio.sleep(.01)
+                kw['on_attempt']()
+            else:
+                kw['on_attempt']()
+                kw['on_attempt']()
+            return dict(raw='broken',usage={})
+        with patch.object(adapters,'configured',return_value={'openai':{'configured':True}}):
+            self.store.begin(sid,2)
+        await self.store.run(sid,2,caller)
+        result=self.store.load(sid)
+        self.assertEqual(result['run_status'],'paused')
+        self.assertEqual(sorted((c['attempts'],c['status']) for c in result['calls'].values()),
+                         [(0,'pending'),(2,'failed')])
+
+    async def test_task_cancel_separates_sent_and_unsent_work(self):
+        self.freeze(2)
+        sid=self.s['id']
+        ready=asyncio.Event()
+        async def caller(*args,**kw):
+            kw['on_attempt']()
+            ready.set()
+            await asyncio.sleep(30)
+        with patch.object(adapters,'configured',return_value={'openai':{'configured':True}}):
+            self.store.begin(sid,4)
+        task=asyncio.create_task(self.store.run(sid,1,caller))
+        await asyncio.wait_for(ready.wait(),3)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        result=self.store.load(sid)
+        self.assertEqual(result['run_status'],'paused')
+        self.assertEqual(sorted(c['status'] for c in result['calls'].values()),
+                         ['interrupted','pending','pending','pending'])
+        self.assertNotIn(sid,self.store.running)
+
+    def test_bad_study_allows_startup_but_preserves_partition_guard(self):
+        damaged=self.store.root/('b'*32)
+        damaged.mkdir()
+        (damaged/'study.json').write_text('malformed')
+        reopened=StudyStore(self.store.root)
+        self.assertEqual([s['id'] for s in reopened.list()],[self.s['id']])
+        target=reopened.create(self.cfg)
+        with self.assertRaisesRegex(ValueError,'partitions'):
+            reopened.add_source(target['id'],self.slide,self.body,self.regions)
+        self.assertEqual((damaged/'study.json').read_text(),'malformed')
+
+    def test_batched_patient_sampling_preserves_full_seeded_draws(self):
+        import numpy as np
+        patients=[str(i%503) for i in range(1576)]
+        values=np.random.default_rng(1).normal(size=len(patients))
+        ordered=sorted(set(patients))
+        sums=np.array([sum(v for p,v in zip(patients,values) if p==g) for g in ordered])
+        counts=np.array([patients.count(g) for g in ordered])
+        draw=np.random.default_rng(2026).integers(0,len(ordered),size=(2048,len(ordered)))
+        expected=np.quantile(sums[draw].sum(axis=1)/counts[draw].sum(axis=1),[.025,.975])
+        self.assertEqual(cluster_ci(values,patients,n=2048),list(expected))
 
     def test_restart_marks_unknown_inflight_without_reusing_result(self):
         self.freeze();s=self.store.load(self.s['id']);key=next(iter(s['calls']));s['calls'][key]['status']='running';s['run_status']='running';self.store.save(s)

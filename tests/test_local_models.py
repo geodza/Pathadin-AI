@@ -124,7 +124,9 @@ class ModelLibraryTests(unittest.TestCase):
 
     def test_exact_duplicate_is_idempotent_but_distinct_recipe_or_weights_are_retained(self):
         original = self.upload()
-        same = self.upload(dict(reversed(list(RECIPE.items()))), name='another-name.onnx')
+        with patch('pathadinai.local_models.validate_file') as validate:
+            same = self.upload(dict(reversed(list(RECIPE.items()))), name='another-name.onnx')
+            validate.assert_not_called()
         self.assertEqual(original, same)
         self.assertEqual(self.listed(), [original])
         changed_recipe = self.upload(dict(RECIPE, mpp=.25))

@@ -63,8 +63,8 @@ class StudyStore:
     def __init__(self, root):
         self.root=Path(root);self.root.mkdir(parents=True,exist_ok=True)
         self.lock=threading.RLock();self.running=set();self.cancelled=set()
-        for p in self.root.glob('*/study.json'):
-            s=json.loads(p.read_text(encoding='utf-8'));changed=False
+        for s in self.iter_studies(skip_invalid=True):
+            changed=False
             for call in s['calls'].values():
                 if call['status']=='running':
                     call['status']='interrupted';call['error']='App restarted; provider completion is unknown';changed=True
@@ -119,8 +119,26 @@ class StudyStore:
                reference={},reference_locked=False,history=[],calls={},frozen=False,run_status='idle')
         self.event(s,'created');self.save(s);return s
 
+    def iter_studies(self, *, skip_invalid=False):
+        for path in sorted(self.root.glob('*/study.json'),key=lambda p:p.stat().st_mtime,reverse=True):
+            try:
+                s=self.load(path.parent.name)
+                if (not isinstance(s,dict) or s.get('id')!=path.parent.name
+                        or not isinstance(s.get('calls'),dict)
+                        or not all(isinstance(c,dict) and 'status' in c for c in s['calls'].values())
+                        or not isinstance(s.get('settings'),dict)
+                        or not {'name','dataset_role'} <= s['settings'].keys()
+                        or not {'fields','sources','frozen'} <= s.keys()):
+                    raise ValueError('Invalid study record')
+            except (OSError,ValueError) as exc:
+                if skip_invalid:
+                    continue
+                # Never bypass patient partition checks when another study is unreadable.
+                raise ValueError('Cannot verify pilot/test partitions. Restore the damaged study record.') from exc
+            yield s
+
     def list(self):
-        return [self.load(p.parent.name) for p in sorted(self.root.glob('*/study.json'),key=lambda p:p.stat().st_mtime,reverse=True)]
+        return list(self.iter_studies(skip_invalid=True))
 
     def add_source(self,sid,slide,body,saved_regions):
         with self.lock:
@@ -128,7 +146,7 @@ class StudyStore:
             if s['frozen']:raise ValueError('Dataset is frozen; create another study to change inputs')
             patient=body['patient_id'].strip();marker=body['marker']
             if not patient:raise ValueError('Use a pseudonymous patient ID')
-            for other in self.list():
+            for other in self.iter_studies():
                 if other['id']!=sid and other['settings']['dataset_role']!=s['settings']['dataset_role']:
                     if any(x['patient_id']==patient for x in other['sources']):
                         raise ValueError('This patient already belongs to the other pilot/test partition')
@@ -212,7 +230,7 @@ class StudyStore:
             if not active(s):raise ValueError('Add fields before freezing')
             if len(active(s))*len(experiment['models'])*experiment['repeats']>20000:
                 raise ValueError('Limit this study to 20,000 planned responses')
-            for f in s['fields']:self.image(s,f['id'])
+            for f in s['fields']:self._image(s,f)
             s['experiment']=experiment;s['frozen']=True;s['frozen_at']=now()
             s['protocol_snapshot']=dict(version=VERSION,system=SYSTEM,her2_rubric=HER2_RUBRIC,
                                        response_schema=Prediction.model_json_schema(),
@@ -226,7 +244,10 @@ class StudyStore:
             self.event(s,'frozen',fingerprint=s['fingerprint']);self.save(s);return s
 
     def image(self,s,fid):
-        f=field_by_id(s,fid);data=(self.folder(s['id'])/'images'/(fid+'.png')).read_bytes()
+        return self._image(s,field_by_id(s,fid))
+
+    def _image(self,s,f):
+        data=(self.folder(s['id'])/'images'/(f['id']+'.png')).read_bytes()
         if hashlib.sha256(data).hexdigest()!=f['sha256']:raise ValueError('Field image checksum mismatch; restore the original file')
         return data
 
@@ -245,6 +266,7 @@ class StudyStore:
             self.event(s,'reader_added',reader=reader['id'],role=role);self.save(s);return reader
 
     def reader(self,sid,key):
+        if not isinstance(key,str) or not key.isascii():raise ValueError('Invalid reader access key')
         s=self.load(sid);r=next((r for r in s['readers'] if secrets.compare_digest(r['key'],key)),None)
         if not r:raise ValueError('Invalid reader access key')
         return s,r
@@ -255,8 +277,10 @@ class StudyStore:
 
     def reader_view(self,s,r):
         fields=[]
+        by_id={f['id']:f for f in s['fields']}
         for fid in r['order']:
-            f=field_by_id(s,fid)
+            if fid not in by_id:raise ValueError('Unknown field')
+            f=by_id[fid]
             fields.append({k:f[k] for k in ('id','marker','organ','pixels','physical_um','output_mpp','sha256')})
         view=dict(study_id=s['id'],fingerprint=s['fingerprint'],reader_id=r['id'],role=r['role'],fields=fields,
                   instructions=s['settings']['instructions'],her2_rubric=s['protocol_snapshot']['her2_rubric'],
@@ -294,6 +318,7 @@ class StudyStore:
                 raise ValueError('This return file belongs to another study or reader')
             for fid,body in packet['annotations'].items():
                 if fid not in r['order']:raise ValueError('Field is not assigned to this reader')
+                if not isinstance(body,dict):raise ValueError('Invalid reading in return file')
                 # Offline drafts are backups, not submitted readings. Importing them
                 # would advance server revisions behind an offline reader's back.
                 if not body.get('locked'):continue
@@ -344,29 +369,36 @@ class StudyStore:
             config=adapters.configured()
             for m in s['experiment']['models']:
                 if not config[m['provider']]['configured']:raise ValueError('API key is not configured for '+m['provider'])
-            self.running.add(sid);self.cancelled.discard(sid);s['run_status']='running'
+            s['run_status']='running'
             s['launch']=dict(cap=cap,attempts=0,started_at=now());self.event(s,'model_run_started',cap=cap);self.save(s)
+            self.running.add(sid);self.cancelled.discard(sid)
 
     async def run(self,sid,concurrency=2,caller=None):
         caller=caller or adapters.call
         try:
             s=self.load(sid);keys=[k for k,c in s['calls'].items() if c['status']=='pending']
             random.Random(digest([s['fingerprint'],'request-order'])).shuffle(keys)
-            sem=asyncio.Semaphore(concurrency);blocked_models=set()
-            async def one(key):
-                async with sem:
+            # Pull one key per worker instead of queuing up to 20,000 tasks.
+            queue=iter((k,s['calls'][k]['model_index']) for k in keys)
+            blocked_models=set()
+            async def worker():
+                for key,model_index in queue:
+                    if sid in self.cancelled:return
+                    if model_index in blocked_models:continue
                     with self.lock:
                         s=self.load(sid)
-                        if sid in self.cancelled or s['launch']['attempts']>=s['launch']['cap'] or s['calls'][key]['model_index'] in blocked_models:return
+                        if sid in self.cancelled or s['launch']['attempts']>=s['launch']['cap']:return
+                        if s['calls'][key]['status']!='pending':continue
                         c=s['calls'][key];f=field_by_id(s,c['field_id']);m=s['experiment']['models'][c['model_index']]
                         c['status']='running';c['started_at']=now();self.save(s)
                     def attempt():
                         with self.lock:
+                            if sid in self.cancelled:raise InterruptedError('Paused before API request')
                             current=self.load(sid)
                             if current['launch']['attempts']>=current['launch']['cap']:raise InterruptedError('Attempt budget exhausted')
                             current['launch']['attempts']+=1;current['calls'][key]['attempts']+=1;self.save(current)
                     try:
-                        data=self.image(s,f['id']);user=canonical(self.task(s,f))
+                        data=self._image(s,f);user=canonical(self.task(s,f))
                         system=s['protocol_snapshot']['system']
                         result=await caller(m['provider'],m['model'],system,user,[('field',data)],
                             s['experiment']['max_output_tokens'],lambda:sid in self.cancelled,on_attempt=attempt)
@@ -386,18 +418,33 @@ class StudyStore:
                     c['finished_at']=now()
                     with self.lock:
                         current=self.load(sid);c['attempts']=current['calls'][key]['attempts']
+                        if c['status']=='interrupted' and not c['attempts']:
+                            c=current['calls'][key]
+                            c['status']='pending'
+                            c.pop('started_at',None)
                         current['calls'][key]=c;self.save(current)
-            await asyncio.gather(*(one(k) for k in keys))
+            async with asyncio.TaskGroup() as group:
+                for _ in range(max(1,min(concurrency,len(keys)))):
+                    group.create_task(worker())
         finally:
             with self.lock:
-                s=self.load(sid);s['run_status']='paused' if any(c['status']=='pending' for c in s['calls'].values()) else 'finished'
-                self.running.discard(sid);self.event(s,'model_run_stopped',status=s['run_status']);self.save(s)
+                self.running.discard(sid)
+                s=self.load(sid)
+                for c in s['calls'].values():
+                    if c['status']=='running':
+                        if c['attempts']:
+                            c.update(status='interrupted',error_kind='interrupted',finished_at=now(),
+                                     error='Request interrupted. Provider completion is unknown.')
+                        else:
+                            c['status']='pending'
+                            c.pop('started_at',None)
+                s['run_status']='paused' if any(c['status']=='pending' for c in s['calls'].values()) else 'finished'
+                self.event(s,'model_run_stopped',status=s['run_status']);self.save(s)
 
     def public(self,s):
-        out=copy.deepcopy(s)
+        out=copy.deepcopy({k:v for k,v in s.items() if k not in {'readers','annotations','reference','calls'}})
         out['readers']=[dict(id=r['id'],label=r['label'],role=r['role'],
                             locked=sum(a.get('locked',False) for a in s['annotations'][r['id']].values())) for r in s['readers']]
-        out.pop('annotations');out.pop('reference')
         out['calls']=[{k:c[k] for k in ('id','field_id','model_index','repeat','status','attempts','error_kind') if k in c} for c in s['calls'].values()]
         out['references_complete']=self.references_complete(s)
         return out

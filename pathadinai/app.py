@@ -1,4 +1,6 @@
 import asyncio
+import copy
+from collections import OrderedDict
 import threading
 registry_lock = threading.RLock()
 
@@ -45,7 +47,8 @@ from typing import Literal
 from typing import Annotated
 
 from .slide import Slide, OPENSLIDE_ERROR
-from .isyntax_reader import reader_status as isyntax_status, signature as isyntax_signature
+from .isyntax_reader import reader_status as isyntax_status
+from .sources import ISYNTAX, path_key, primary_signature, resolve_path, source_signature
 
 from .engine import Engine
 
@@ -53,7 +56,7 @@ from .adapters import configured
 
 from .protocol import system_prompt
 
-from .tissue_mask import MaskStore
+from .tissue_mask import MaskConflict, MaskStore
 
 
 
@@ -71,7 +74,9 @@ engine = Engine(DATA/'runs')
 
 mask_store = MaskStore(DATA/'masks')
 
-slides = {}
+slides = OrderedDict()
+MAX_OPEN_SLIDES = 6
+MAX_RASTER_BYTES = 256 * 1024**2
 
 tasks = set()
 
@@ -115,28 +120,55 @@ def start(coro):
 
 
 
-def get_slide(sid):
+def _remember(sid, slide):
+    # Evict only the cache reference. Active jobs retain their own slide object.
+    slides[sid] = slide
+    slides.move_to_end(sid)
+    def memory():
+        return sum(4 * s.dimensions[0] * s.dimensions[1] for s in slides.values()
+                   if s.raster is True)
+    while len(slides) > 1 and (len(slides) > MAX_OPEN_SLIDES or memory() > MAX_RASTER_BYTES):
+        slides.popitem(last=False)
 
-    if sid not in registry: raise HTTPException(404,'Unknown slide')
 
-    record = registry[sid]
-    if str(record.get('path','')).lower().endswith('.isyntax'):
-        try:
-            if isyntax_signature(Path(record['path'])) != record.get('source_signature'):
-                raise HTTPException(409,'iSyntax file changed. Register the slide again to obtain a new slide ID.')
-        except OSError as exc:
-            raise HTTPException(404,'The original Philips iSyntax file is unavailable.') from exc
+def _check_source(record, *, cached_tile=False):
+    path = Path(record['path'])
+    expected = record.get('source_signature')
+    if not expected:
+        # Legacy registrations without a signature are still readable.
+        return
+    try:
+        # Never walk a large MRXS companion folder once per displayed tile.
+        if cached_tile:
+            changed = primary_signature(path) != expected[:2]
+        else:
+            changed = source_signature(path) != expected
+    except OSError as exc:
+        raise HTTPException(404,'The original slide or its companion files are unavailable.') from exc
+    if changed:
+        raise HTTPException(409,'Slide changed. Register the slide again before continuing.')
 
-    if sid not in slides:
 
-        r = registry[sid]
-
-        try: slides[sid] = Slide(r.get('path'),r.get('manual_mpp'))
-
-        except Exception as exc: raise HTTPException(400,str(exc))
-
-    return slides[sid]
-
+def get_slide(sid, *, tile=False):
+    record = registry.get(sid)
+    if record is None:
+        raise HTTPException(404,'Unknown slide')
+    with registry_lock:
+        cached = slides.get(sid)
+        if cached is not None:
+            slides.move_to_end(sid)
+    _check_source(record, cached_tile=tile and cached is not None)
+    if cached is not None:
+        return cached
+    with registry_lock:
+        if sid not in slides:
+            try:
+                slide = Slide(record['path'],record.get('manual_mpp'))
+            except Exception as exc:
+                raise HTTPException(400,str(exc)) from exc
+            _check_source(record)
+            _remember(sid,slide)
+        return slides[sid]
 
 
 def get_job(jid):
@@ -185,63 +217,44 @@ class OpenInput(BaseModel):
 @app.post('/api/slides')
 
 def open_slide(body:OpenInput):
+    if body.manual_mpp and any(not 0.001 <= v <= 100 for v in body.manual_mpp):
+        raise HTTPException(400,'Manual MPP values must be finite and between 0.001 and 100')
+    manual = list(body.manual_mpp) if body.manual_mpp else None
+    try:
+        source = resolve_path(body.path)
+        before = source_signature(source)
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise HTTPException(400,str(exc)) from exc
+    key = path_key(source)
     with registry_lock:
-
-        if body.manual_mpp and any(not 0.001 <= v <= 100 for v in body.manual_mpp):
-
-            raise HTTPException(400,'Manual MPP values must be finite and between 0.001 and 100')
-
-        try: slide = Slide(body.path, body.manual_mpp)
-
-        except Exception as exc: raise HTTPException(400,str(exc))
-
-        signature = None
-
-        if slide.path:
-
-            source = Path(slide.path)
-
-            try:
-                stat = source.stat()
-            except OSError as exc:
-                raise HTTPException(404,'The original slide became unavailable while opening.') from exc
-            signature = [stat.st_size,stat.st_mtime_ns]
-            if source.suffix.lower() == '.isyntax' and slide.handle.stamp != signature:
-                raise HTTPException(409,'The iSyntax file changed while opening. Try again when the file is complete.')
-
-            if source.suffix.lower() == '.mrxs':
-
-                # Include sidecar metadata so edited/replaced data gets a fresh slide ID.
-
-                signature.append(sorted((str(p.relative_to(source.with_suffix(''))),p.stat().st_size,p.stat().st_mtime_ns)
-
-                                        for p in source.with_suffix('').rglob('*') if p.is_file()))
-
-            signature = json.loads(json.dumps(signature))
-
-        sid = next((key for key,value in reversed(list(registry.items()))
-
-                    if value.get('path') == slide.path and value.get('source_signature') == signature
-
-                    and value.get('manual_mpp') == (list(body.manual_mpp) if body.manual_mpp else None)),uuid.uuid4().hex)
-
-        slides[sid] = slide
-
-        registry[sid] = {'path':slide.path,'manual_mpp':list(body.manual_mpp) if body.manual_mpp else None,
-
-                         'name':Path(slide.path).name,'source_signature':signature}
-
-        registry_file.parent.mkdir(parents=True,exist_ok=True)
-
-        temp = registry_file.with_suffix('.tmp')
-
-        temp.write_text(json.dumps(registry),encoding='utf-8')
-
-        temp.replace(registry_file)
-
+        sid = next((i for i in reversed(registry)
+                    if path_key(registry[i].get('path')) == key
+                    and registry[i].get('manual_mpp') == manual
+                    and registry[i].get('source_signature') == before), None)
+        if sid is not None and sid in slides:
+            slides.move_to_end(sid)
+            return {'id':sid,'name':registry[sid]['name'],**slides[sid].info()}
+        try:
+            slide = Slide(source, manual)
+        except Exception as exc:
+            raise HTTPException(400,str(exc)) from exc
+        try:
+            after = primary_signature(source)
+        except OSError as exc:
+            raise HTTPException(404,'The original slide became unavailable while opening.') from exc
+        if after != before[:2] or (source.suffix.lower() == ISYNTAX and slide.handle.stamp != after):
+            raise HTTPException(409,'Slide changed while opening. Try again when the file is complete.')
+        if sid is None:
+            sid = uuid.uuid4().hex
+            record = {'path':slide.path,'manual_mpp':manual,'name':source.name,'source_signature':before}
+            registry_file.parent.mkdir(parents=True,exist_ok=True)
+            temp = registry_file.with_suffix('.tmp')
+            # Only publish the new ID after the registry is safely on disk.
+            temp.write_text(json.dumps({**registry,sid:record}),encoding='utf-8')
+            temp.replace(registry_file)
+            registry[sid] = record
+        _remember(sid,slide)
         return {'id':sid,'name':registry[sid]['name'],**slide.info()}
-
-
 
 
 @app.post('/api/browse')
@@ -292,7 +305,7 @@ def dz_tile(sid:str,level:int,coord:str):
 
         col,row = map(int,coord.split('_'))
 
-        im = get_slide(sid).deepzoom_tile(level,col,row)
+        im = get_slide(sid,tile=True).deepzoom_tile(level,col,row)
 
         buffer = io.BytesIO()
 
@@ -350,7 +363,9 @@ class PrepareInput(BaseModel):
 
 def generate_mask(sid:str):
 
-    return mask_store.generate(sid,get_slide(sid)).metadata
+    try: return mask_store.generate(sid,get_slide(sid)).metadata
+    except MaskConflict as exc: raise HTTPException(409,str(exc))
+    except (ValueError,OSError) as exc: raise HTTPException(400,str(exc))
 
 
 
@@ -399,6 +414,7 @@ def review_mask(sid:str,body:MaskReviewInput):
     try: return mask_store.review(sid,body.revision,body.png_base64).metadata
 
     except FileNotFoundError: raise HTTPException(404,'Mask revision not found')
+    except MaskConflict as exc: raise HTTPException(409,str(exc))
 
     except (ValueError,OSError) as exc: raise HTTPException(400,str(exc))
 
@@ -411,9 +427,10 @@ async def prepare_run(body:PrepareInput):
     if is_research_fixture(registry.get(body.slide_id, {})):
         raise HTTPException(400,'Use the offline exercise for generated research slides.')
 
-    slide = get_slide(body.slide_id)
+    slide = await asyncio.to_thread(get_slide,body.slide_id)
 
-    if not all(slide.mpp): raise HTTPException(400,'Missing MPP: reopen with manual calibration')
+    if not all(slide.mpp) and not (body.field_settings and body.field_settings.mode=='relative' and body.target_mpp == 'native'):
+        raise HTTPException(400,'Missing MPP: reopen with manual calibration for physical fields')
 
     if body.target_mpp != 'native' and body.target_mpp < max(slide.mpp): raise HTTPException(400,'Target is finer than native resolution. Choose a coarser MPP; upsampling is not new detail.')
 
@@ -421,12 +438,13 @@ async def prepare_run(body:PrepareInput):
 
     if body.mask_revision:
 
-        tissue_mask = load_mask(body.slide_id,body.mask_revision)
+        tissue_mask = await asyncio.to_thread(load_mask,body.slide_id,body.mask_revision)
 
         if not tissue_mask.metadata['reviewed']: raise HTTPException(400,'Review and save the tissue mask before preparation')
 
         if tissue_mask.metadata['slide_dimensions'] != list(slide.dimensions): raise HTTPException(400,'Mask belongs to different slide dimensions')
 
+    planned = None
     if body.field_settings:
 
         from .fields import plan
@@ -435,7 +453,7 @@ async def prepare_run(body:PrepareInput):
 
         if settings['mode']=='relative' and settings['size']>100:raise HTTPException(400,'Percentage must be at most 100')
 
-        try: planned=plan(slide,settings,tissue_mask)
+        try: planned=await asyncio.to_thread(plan,slide,settings,tissue_mask)
 
         except ValueError as exc:raise HTTPException(400,str(exc))
 
@@ -449,7 +467,7 @@ async def prepare_run(body:PrepareInput):
 
     if body.field_settings:engine.jobs[jid]['settings']['field_settings']=body.field_settings.model_dump()
 
-    start(asyncio.to_thread(engine.prepare,jid,slide,tissue_mask))
+    start(asyncio.to_thread(engine.prepare,jid,slide,tissue_mask,field_plan=planned))
 
     return {'id':jid}
 
@@ -522,28 +540,32 @@ async def run(jid:str,body:RunInput):
 
 @app.get('/api/runs/{jid}')
 
-def run_info(jid:str):
-
-    job = get_job(jid)
-
-    # Keep polling compact: detailed raw calls remain in JSON export.
-
-    job['previous_context_count'] = len(job.pop('context_history',[]))
-
-    for result in job['models']:
-
-        result['call_count'] = len(result['calls'])
-
-        result['completed_calls'] = sum(bool(c.get('read')) for c in result['calls'].values())
-
-        result['usage'] = [c.get('usage',{}) for c in result['calls'].values() if c.get('usage')]
-
-        result.pop('calls',None)
-
-        result.pop('geojson',None)
-
-    return job
-
+def run_info(jid:str, known_manifest:str|None=None):
+    """Snapshot only what the viewer needs. Full histories remain in the export."""
+    with engine.lock:
+        current = engine.jobs.get(jid)
+        if current is None:
+            raise HTTPException(404,'Unknown run')
+        job = dict(current)
+        job['previous_context_count'] = len(job.pop('context_history',[]))
+        manifest = job.pop('manifest',None)
+        if manifest and known_manifest and known_manifest == manifest.get('fingerprint'):
+            job['unchanged_manifest'] = known_manifest
+        job['models'] = []
+        for original in list(current['models']):
+            result = dict(original)
+            for key in ('geojson','failed_call_history','previous_runs'):
+                result.pop(key,None)
+            calls = list(result.pop('calls',{}).values())
+            result['call_count'] = len(calls)
+            result['completed_calls'] = sum(bool(c.get('read')) for c in calls)
+            result['usage'] = [c['usage'] for c in calls if c.get('usage')]
+            job['models'].append(result)
+        snapshot = copy.deepcopy(job)
+    # Prepared manifests are immutable and can be large.
+    if manifest and 'unchanged_manifest' not in snapshot:
+        snapshot['manifest'] = manifest
+    return snapshot
 
 
 @app.post('/api/runs/{jid}/cancel')
@@ -658,17 +680,19 @@ def preview_fields(body:PreviewInput):
 
         from .slide import png
 
-        images=[('overview',png(slide.overview(1024))),('locator',locator(slide,selected))]
+        overview = slide.overview(1024)
+        images=[('overview',png(overview)),('locator',locator(slide,selected,overview))]
 
         for f in selected:images.extend(field_images(slide,f))
 
-        encoded_size=sum(len(data)*4//3 for _,data in images)
+        from .packing import LIMIT, encoded_size
+        encoded_bytes=sum(encoded_size(len(data)) for _,data in images)
 
         return {'passes':planned.get('passes',[]),'plan_hash':planned['plan_hash'],'batch_index':index,'batch_count':len(planned['batches']),
 
                 'field_count':len(planned['fields']),'planned_calls':planned['planned_calls'],'fields':selected,
 
-                'payload_ok':encoded_size<=18_000_000,'encoded_bytes':encoded_size,
+                'payload_ok':encoded_bytes<=LIMIT,'encoded_bytes':encoded_bytes,
 
                 'images':[{'id':tid,'png_base64':base64.b64encode(data).decode(),'sha256':__import__('hashlib').sha256(data).hexdigest()} for tid,data in images]}
 
@@ -683,6 +707,7 @@ def preview_saved(jid:str,index:int):
     from .bundle import verify_images
 
     job=get_job(jid);manifest=job.get('manifest')
+    if job.get('cache_cleared'):raise HTTPException(409,'Image cache cleared. Prepare a new run to preview images.')
 
     if not manifest or not 0<=index<len(manifest['batches']):raise HTTPException(404,'Batch not found')
 
@@ -711,8 +736,9 @@ def export_tiles(jid:str):
     job=get_job(jid);m=job.get('manifest')
 
     if not m:raise HTTPException(409,'Prepare fields first')
+    if job.get('cache_cleared'):raise HTTPException(409,'Image cache cleared. Prepare a new run to export images.')
 
-    from .bundle import verify_images
+    from .bundle import BundleIndex
 
     folder=engine.root/jid/'bundle'
 
@@ -724,14 +750,18 @@ def export_tiles(jid:str):
 
             archive.writestr('manifest.json',__import__('json').dumps(m))
 
+            index=BundleIndex(m)
             seen=set()
 
             for ids in m['batches']:
 
-                for tid,data in verify_images(folder,m,ids):
+                for tid,data in index.verify(folder,ids):
 
                     if tid not in seen:archive.writestr(tid+'.png',data);seen.add(tid)
 
+    except (OSError,ValueError) as exc:
+        path.unlink(missing_ok=True)
+        raise HTTPException(409,'The image bundle is unavailable or changed. Prepare it again.') from exc
     except Exception:
 
         path.unlink(missing_ok=True);raise
@@ -756,7 +786,7 @@ install_study(app,DATA,get_slide,start,BASE,TOKEN)
 
 def repair_batches(jid:str):
 
-    import copy,shutil
+    import shutil
 
     from .packing import repack
 
@@ -768,6 +798,7 @@ def repair_batches(jid:str):
 
     if not original.get('manifest',{}).get('field_settings'):raise HTTPException(400,'Select a prepared architectural-field run')
 
+    if original.get('cache_cleared'):raise HTTPException(409,'Image cache cleared. Prepare a new run before repairing batches.')
     manifest=original['manifest']
 
     from .protocol import digest
@@ -786,15 +817,17 @@ def repair_batches(jid:str):
 
         new['estimated_calls_per_model']=len(new['manifest']['batches'])+synthesis_calls(len(new['manifest']['batches']))
 
-        new['models']=copy.deepcopy(original['models'])
+        from .bundle import BundleIndex
+        index = BundleIndex(new['manifest'])
+        for original_model in original['models']:
+            # Keep the original run intact. Evidence for different batch boundaries
+            # or failed reads cannot contribute to this run's status and overlays.
+            model = {k:original_model[k] for k in ('key','provider','model') if k in original_model}
+            model.update(status='queued',flags=[])
+            model['calls'] = index.reusable_batches(original_model['calls'])
+            model['completed_batches'] = len(model['calls'])
+            new['models'].append(model)
 
-        for model in new['models']:
-
-            model['status']='queued';model['completed_batches']=0
-
-            for key in ['final','geojson','error','finished_at']:model.pop(key,None)
-
-            model['calls']={k:v for k,v in model['calls'].items() if k.startswith('batch-')}
 
         if original.get('max_output_tokens'):new['max_output_tokens']=original['max_output_tokens']
 
@@ -816,7 +849,7 @@ install_cache(app,engine,get_job)
 
 
 from .queue import install as install_queue
-install_queue(app,engine,DATA,open_slide,OpenInput,get_slide,mask_store,FieldSettings,ModelInput,configured,lambda sid:slides.pop(sid,None))
+install_queue(app,engine,DATA,open_slide,OpenInput,get_slide,mask_store,FieldSettings,ModelInput,configured)
 
 
 @app.get('/api/runs/{jid}/coverage')
@@ -841,4 +874,4 @@ from .local_jobs import register_local_jobs
 local_library = register_local_models(app, DATA)
 register_local_jobs(app, DATA, get_slide, local_library.resolve)
 from .he_api import install as install_he_protocols
-install_he_protocols(app, DATA, BASE, TOKEN, get_slide, open_slide, OpenInput, mask_store, configured,lambda sid:slides.pop(sid,None))
+install_he_protocols(app, DATA, BASE, TOKEN, get_slide, open_slide, OpenInput, mask_store, configured)

@@ -1,5 +1,4 @@
 """Coordinator and blind-reader endpoints. Study images are durable data, not disposable cache."""
-import copy
 import csv
 import io
 import json
@@ -10,8 +9,9 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from pydantic import Field
+from .local_jobs import _csv_text
 from .study import StudyStore, active, field_by_id
-from .study_protocol import Strict, Settings, Freeze, Annotation, VERSION
+from .study_protocol import Strict, Settings, Freeze, Annotation
 from .study_stats import evaluate
 from .protocol import canonical, slide_provenance
 
@@ -41,13 +41,50 @@ class Start(Strict):
 class Import(Strict):
     packet: dict
 
+def write_rows(out,rows):
+    writer=None
+    for row in rows:
+        if writer is None:
+            writer=csv.DictWriter(out,fieldnames=list(row))
+            writer.writeheader()
+        writer.writerow({k:_csv_text(v) if isinstance(v,str) else v for k,v in row.items()})
+
+
 def csv_bytes(rows):
     out=io.StringIO(newline='')
-    if rows:
-        writer=csv.DictWriter(out,fieldnames=list(rows[0]));writer.writeheader()
-        # Keep spreadsheet programs from interpreting free-text cells as formulas.
-        writer.writerows({k:("'"+v if isinstance(v,str) and v.startswith(('=','+','-','@','\t','\r')) else v) for k,v in r.items()} for r in rows)
+    write_rows(out,rows)
     return out.getvalue().encode('utf-8-sig')
+
+
+def write_manual_cells(archive,s,origins):
+    # Each member gets a fresh iterator. Avoid holding copies of every point
+    # and GeoJSON geometry in memory alongside the original annotations.
+    fields={f['id']:f for f in s['fields']}
+    def points():
+        for rid,annotations in s['annotations'].items():
+            for fid,a in annotations.items():
+                f=fields[fid]
+                x,y,w,h=f['rect']
+                pw,ph=f['pixels']
+                for i,p in enumerate(a['points']):
+                    yield dict(reader_id=rid,field_id=fid,cell=i+1,label=p['label'],
+                               x_field_px=p['x'],y_field_px=p['y'],
+                               x_level0=x+p['x']*w/pw,y_level0=y+p['y']*h/ph,
+                               source_id=f['source_id'],**origins[f['source_id']])
+    with archive.open('manual-cells.csv','w',force_zip64=True) as raw:
+        with io.TextIOWrapper(raw,encoding='utf-8-sig',newline='') as text:
+            text.write('')
+            write_rows(text,points())
+    with archive.open('manual-cells.geojson','w',force_zip64=True) as raw:
+        with io.TextIOWrapper(raw,encoding='utf-8',newline='') as text:
+            text.write('{"type":"FeatureCollection","coordinate_system":"slide level-zero pixels; top-left origin; group by field/source","sources":')
+            text.write(canonical(origins))
+            text.write(',"features":[')
+            for i,row in enumerate(points()):
+                if i:text.write(',')
+                coords=[row['x_level0'],row['y_level0']]
+                text.write(canonical(dict(type='Feature',geometry=dict(type='Point',coordinates=coords),properties=row)))
+            text.write(']}')
 
 def zip_response(stream,name):
     stream.seek(0)
@@ -76,7 +113,7 @@ def install(app,data,get_slide,start,base,token):
     def reader_page():return (base/'static/study-reader.html').read_text(encoding='utf-8')
 
     @api.get('')
-    def studies():return [dict(id=s['id'],name=s['settings']['name'],role=s['settings']['dataset_role'],fields=len(active(s)),frozen=s['frozen']) for s in store.list()]
+    def studies():return [dict(id=s['id'],name=s['settings']['name'],role=s['settings']['dataset_role'],fields=len(active(s)),frozen=s['frozen']) for s in store.iter_studies(skip_invalid=True)]
 
     @api.post('')
     def create(body:Settings):return store.public(safe(store.create,body.model_dump()))
@@ -148,8 +185,8 @@ def install(app,data,get_slide,start,base,token):
 
     @api.get('/{sid}/export')
     def export(sid:str):
-        s=safe(store.load,sid,full=True);stats=safe(evaluate,s);clean=copy.deepcopy(s)
-        for r in clean['readers']:r.pop('key',None)
+        s=safe(store.load,sid,full=True);stats=safe(evaluate,s)
+        clean={**s,'readers':[{k:v for k,v in r.items() if k!='key'} for r in s['readers']]}
         out=tempfile.SpooledTemporaryFile(max_size=8*1024*1024)
         with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
             z.writestr('study.json',canonical(clean));z.writestr('comparison.json',canonical(stats))
@@ -162,17 +199,7 @@ def install(app,data,get_slide,start,base,token):
                 output_width=f['pixels'][0],output_height=f['pixels'][1],sha256=f['sha256'],excluded=f['excluded'],
                 exclusion_reason=f.get('exclusion_reason',''),replaces=f.get('replaces',''),
                 source_id=f['source_id'],**origins[f['source_id']]) for f in s['fields']]))
-            points=[];features=[]
-            for rid,annotations in s['annotations'].items():
-                for fid,a in annotations.items():
-                    f=field_by_id(s,fid);x,y,w,h=f['rect'];pw,ph=f['pixels']
-                    for i,p in enumerate(a['points']):
-                        sx,sy=x+p['x']*w/pw,y+p['y']*h/ph
-                        row=dict(reader_id=rid,field_id=fid,cell=i+1,label=p['label'],x_field_px=p['x'],y_field_px=p['y'],x_level0=sx,y_level0=sy,
-                                 source_id=f['source_id'],**origins[f['source_id']])
-                        points.append(row);features.append(dict(type='Feature',geometry=dict(type='Point',coordinates=[sx,sy]),properties=row))
-            z.writestr('manual-cells.csv',csv_bytes(points))
-            z.writestr('manual-cells.geojson',canonical(dict(type='FeatureCollection',coordinate_system='slide level-zero pixels; top-left origin; group by field/source',sources=origins,features=features)))
+            write_manual_cells(z,s,origins)
             for revision in (store.folder(sid)/'annotations').glob('*.json'):
                 z.write(revision,'annotation-revisions/'+revision.name)
             for f in s['fields']:z.writestr('images/'+f['id']+'.png',safe(store.image,s,f['id']))

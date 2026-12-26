@@ -4,8 +4,6 @@ import csv
 import hashlib
 import io
 import json
-import re
-import threading
 from functools import wraps
 
 import yaml
@@ -15,10 +13,10 @@ from pydantic import ValidationError
 from starlette.background import BackgroundTask
 
 from . import he_analysis, he_engine, he_export
-from .he_protocol import (ResearchProtocol, STAGES, parse_text, validate, templates, warnings_for,
+from .he_protocol import (ResearchProtocol, parse_text, validate, templates, warnings_for,
                           VERSION)
 from .he_queue import Queue, stamp
-from .he_study import ResearchStore, COLUMNS, registry_rows, parse_csv, valid_id, read, TERMINAL
+from .he_study import ResearchStore, COLUMNS, registry_rows, parse_csv, valid_id, read
 from .protocol import digest
 
 

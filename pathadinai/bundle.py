@@ -2,7 +2,7 @@ import hashlib
 import math
 import os
 import time
-from collections import deque
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from .protocol import VERSION, canonical, digest
@@ -103,24 +103,76 @@ def prepare(slide, folder, target, batch_size, filter_blank, progress, cancelled
     progress(total,total)
     return manifest
 
+class BundleIndex:
+    """Build once per frozen manifest. Read and verify pixels anew for every request."""
+    def __init__(self, manifest):
+        self.tiles = {t['id']: t for t in manifest['tiles']}
+        if len(self.tiles) != len(manifest['tiles']):
+            raise ValueError('Duplicate field ID in the prepared images')
+        self.batches = manifest['batches']
+        scheduled = {tid for ids in self.batches for tid in ids}
+        if (not self.batches or any(not ids for ids in self.batches) or
+                sum(map(len,self.batches)) != len(scheduled) or scheduled != self.tiles.keys()):
+            raise ValueError('Missing or duplicated field in the prepared batch plan')
+        self.overview = not manifest.get('omit_overview')
+        self.hashes = {tid: t['sha256'] for tid,t in self.tiles.items()}
+        if self.overview:
+            self.hashes['overview'] = manifest['overview']['sha256']
+        self.children = defaultdict(list)
+        for item in manifest.get('auxiliary_images', []):
+            if item['parent_tile_id'] not in self.tiles or item['id'] in self.hashes:
+                raise ValueError('Invalid or duplicate detail image in the prepared images')
+            self.children[item['parent_tile_id']].append(item['id'])
+            self.hashes[item['id']] = item['sha256']
+        self.locators = {}
+        locators = manifest.get('batch_locators', [])
+        if locators:
+            if len(locators) != len(self.batches):
+                raise ValueError('Locator count differs from the prepared batch count')
+            for ids, item in zip(self.batches, locators):
+                if item['id'] in self.hashes:
+                    raise ValueError('Duplicate locator or batch in the prepared images')
+                self.locators[tuple(ids)] = item['id']
+                self.hashes[item['id']] = item['sha256']
+
+    def ordered_ids(self, ids):
+        ordered = ['overview'] if self.overview else []
+        if self.locators:
+            if tuple(ids) not in self.locators:
+                raise ValueError('No matching batch locator')
+            ordered.append(self.locators[tuple(ids)])
+        for tid in ids:
+            if tid not in self.tiles:
+                raise ValueError('Unknown prepared field')
+            ordered.append(tid)
+            ordered.extend(self.children.get(tid, ()))
+        return ordered
+
+    def reusable_batches(self, calls):
+        """Only completed reads aligned to this repair may appear in its coverage."""
+        compatible = {}
+        for i, ids in enumerate(self.batches):
+            key = f'batch-{i:06d}'
+            saved = calls.get(key)
+            if saved and saved.get('read') and saved.get('image_ids') == self.ordered_ids(ids):
+                compatible[key] = saved
+        return compatible
+
+    def verify(self, folder, ids):
+        from .packing import LIMIT, encoded_size
+        folder = Path(folder)
+        images = []
+        total = 0
+        for tid in self.ordered_ids(ids):
+            data = (folder/(tid+'.png')).read_bytes()
+            if hashlib.sha256(data).hexdigest() != self.hashes[tid]:
+                raise ValueError('Cached image hash mismatch: '+tid)
+            total += encoded_size(len(data))
+            if total > LIMIT:
+                raise ValueError('Batch exceeds 18 MB encoded-image guard. Prepare again with fewer tiles per batch')
+            images.append((tid,data))
+        return images
+
+
 def verify_images(folder, manifest, ids):
-    by_id = {t['id']:t for t in manifest['tiles']}
-    images = []
-    extras={t['id']:t for t in manifest.get('auxiliary_images',[])}
-    locators=manifest.get('batch_locators',[])
-    locator=[]
-    if locators:
-        index=manifest['batches'].index(list(ids));item=locators[index];extras[item['id']]=item;locator=[item['id']]
-    ordered=([] if manifest.get('omit_overview') else ['overview'])+locator
-    for tid in ids:
-        ordered.append(tid)
-        ordered.extend(k for k,v in extras.items() if v.get('parent_tile_id')==tid)
-    for tid in ordered:
-        data = (Path(folder)/(tid+'.png')).read_bytes()
-        expected = manifest['overview']['sha256'] if tid == 'overview' else (by_id.get(tid) or extras[tid])['sha256']
-        if hashlib.sha256(data).hexdigest() != expected: raise ValueError('Cached image hash mismatch: '+tid)
-        images.append((tid,data))
-    # Conservative portable payload guard, not a universal provider limit.
-    if sum(len(b)*4//3 for _,b in images) > 18_000_000:
-        raise ValueError('Batch exceeds 18 MB encoded-image guard; prepare again with fewer tiles per batch')
-    return images
+    return BundleIndex(manifest).verify(folder, ids)

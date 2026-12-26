@@ -7,7 +7,7 @@ import secrets
 import zipfile
 
 from . import he_analysis
-from .he_study import save_json, read, TERMINAL
+from .he_study import save_json, read
 from .protocol import digest
 
 
@@ -121,8 +121,16 @@ def archive(db,sid,private=False,mapping=None):
             with zipfile.ZipFile(dest,'w',compression=zipfile.ZIP_DEFLATED,allowZip64=True) as z:
                 def add(file,name):
                     if file.is_symlink():raise ValueError('Links cannot be included in an archive.')
-                    with file.open('rb') as f:digest_index[name]=hashlib.file_digest(f,'sha256').hexdigest()
-                    z.write(file,name)
+                    # Checksum the same stream written into the archive. Compressed PNGs
+                    # need no second compression pass or separate full-file read.
+                    info = zipfile.ZipInfo.from_file(file,name)
+                    info.compress_type = zipfile.ZIP_STORED if file.suffix=='.png' else zipfile.ZIP_DEFLATED
+                    checksum=hashlib.sha256()
+                    with file.open('rb') as source, z.open(info,'w') as target:
+                        while block := source.read(1024*1024):
+                            checksum.update(block)
+                            target.write(block)
+                    digest_index[name]=checksum.hexdigest()
                 for file in sorted(work.rglob('*')):
                     if not file.is_file():continue
                     if file.parent==tables and not private and file.suffix[1:] not in profile['analysis']['exports']:continue
@@ -132,7 +140,8 @@ def archive(db,sid,private=False,mapping=None):
                         for history in item['history']:
                             folder=study/'images'/history['revision']
                             manifest=read(folder/'manifest.json')
-                            if digest({k:v for k,v in manifest.items() if k!='fingerprint'})!=history['fingerprint']:
+                            if (manifest.get('fingerprint')!=history['fingerprint'] or
+                                    digest({k:v for k,v in manifest.items() if k!='fingerprint'})!=history['fingerprint']):
                                 raise ValueError('Manifest integrity error during export.')
                             for name in ['manifest.json','tissue-mask.png']+[k+'.png' for k in manifest['fields']]:
                                 f=folder/name

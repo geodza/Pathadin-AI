@@ -6,6 +6,7 @@ import tempfile
 import time
 import unittest
 import zipfile
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
@@ -108,7 +109,10 @@ class ReviewableIhcTests(unittest.TestCase):
             self.assertEqual(r['summary']['membrane_patterns']['complete_strong'], 1)
             r = self.post(f'/api/ihc/runs/{rid}/fields/{index}/mask-edit', {'revision': r['revision'], 'cell_id': strong[0]['id'], 'reset': True})
             self.assertEqual(r['summary']['membrane_patterns']['complete_strong'], 1)
-            exported = self.client.get(f'/api/ihc/runs/{rid}/export')
+            from pathadinai import ihc_measure
+            with patch.object(ihc_measure,'apply_mask_edits',wraps=ihc_measure.apply_mask_edits) as remeasure:
+                exported = self.client.get(f'/api/ihc/runs/{rid}/export')
+                self.assertEqual(remeasure.call_count,1)
             with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
                 self.assertIn(f'field-{index:06d}/reviewed-stain-mask.tif', archive.namelist())
                 saved = json.loads(archive.read('run.json'))

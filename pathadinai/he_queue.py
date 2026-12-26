@@ -1,19 +1,19 @@
 """A single local worker, with durable per-observation checkpoints and clock injection."""
 import hashlib
-import re
+import json
+import tempfile
 import threading
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import he_engine, he_imaging
 from .he_study import TERMINAL, new_id, read, save_json, valid_id, utc
-from .protocol import digest, slide_provenance
+from .protocol import slide_provenance
+from .sources import source_digest
 
 
 def stamp(slide):
-    from .local_jobs import _signature
-    result = dict(signature=_signature(slide),dimensions=list(slide.dimensions),mpp=list(slide.mpp))
+    result = dict(signature=source_digest(slide),dimensions=list(slide.dimensions),mpp=list(slide.mpp))
     # Preserve the registration stamp of existing studies. iSyntax is new and
     # requires the same reader and calibration source throughout the study.
     provenance = slide_provenance(slide)
@@ -31,6 +31,26 @@ def result_brief(result):
 def failure(reason,stage='preparation'):
     return dict(status='technical_failure',technical_status='technical_failure',stage=stage,
                 diagnosis=None,evidence_status=None,calls=0,reason=str(reason)[:900],coverage={},evidence=[])
+
+
+def _saved_attempts(run_dir):
+    """Keep the request budget charged even if the image checks fail on resume."""
+    journal=run_dir/'attempts.jsonl'
+    pending=run_dir/'inflight.json'
+    count=0
+    last=None
+    if journal.exists():
+        with journal.open('rb') as stream:
+            for count,last in enumerate(stream,1):
+                pass
+    if pending.exists():
+        # A crash can leave the pending record alongside its completed receipt.
+        try:
+            completed=last and json.loads(last)['attempt_id']==read(pending)['attempt_id']
+        except (ValueError,TypeError,KeyError):
+            completed=False
+        if not completed:count+=1
+    return count
 
 
 class Queue:
@@ -88,10 +108,16 @@ class Queue:
             if required:views=[v for v in views if v in required]
         rev=new_id()
         folder=self.db.folder(sid)/'images'/rev
-        m=he_imaging.prepare(slide,mask,p,folder,s['codes'][cid],views,d['models'])
+        # A rejected field or disk error can occur after writing many PNGs.
+        # Keep a partial revision private to this operation and discard on failure.
+        folder.parent.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=folder.parent) as temp:
+            staging=Path(temp)/rev
+            m=he_imaging.prepare(slide,mask,p,staging,s['codes'][cid],views,d['models'])
+            staging.rename(folder)
         summary=dict(revision=rev,mask_revision=mask.metadata['revision'],fingerprint=m['fingerprint'],at=utc(),
                      views={v:dict(fields=len(m['views'][v]['field_ids']),batches=len(m['views'][v]['batches']),
-                                   calls=he_engine.planned_calls(p,m,v),plan_hash=m['views'][v]['plan_hash']) for v in views})
+                                   calls=m['views'][v]['planned_calls'],plan_hash=m['views'][v]['plan_hash']) for v in views})
         with self.db.lock:
             st=self.db.state(sid)
             history=st['prepared'].get(cid,{}).get('history',[])
@@ -195,6 +221,8 @@ class Queue:
                      max_calls=remaining+previous.get('calls',0),pause=pause,
                      known_foreign_ids={hashlib.sha256(code.encode()).hexdigest()[:16] for key,code in s['codes'].items() if key!=cid})
             except (OSError,ValueError) as exc:result=failure(str(exc),'integrity')
+        if result['status']=='technical_failure':
+            result['calls']=max(result.get('calls',0),previous.get('calls',0),_saved_attempts(run_dir))
         result.update(run_id=rid,revision=revision,synthetic=d['synthetic'])
         with self.db.lock:
             state=self.db.state(sid)

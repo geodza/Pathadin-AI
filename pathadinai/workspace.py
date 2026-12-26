@@ -1,6 +1,4 @@
 """Independent reviewed regions and persisted, blinded context comparisons."""
-import base64
-import copy
 import hashlib
 import json
 import math
@@ -10,7 +8,7 @@ from pathlib import Path
 from typing import Literal
 from pydantic import BaseModel,Field
 from fastapi import HTTPException
-from fastapi.responses import JSONResponse,Response
+from fastapi.responses import JSONResponse
 from .regions import validate_polygon,measurements
 from .fields import render,output_size
 from .slide import png
@@ -44,28 +42,45 @@ CONDITIONS={'native':['native'],'500':['500'],'1000':['1000'],'500_native':['500
             '1000_native':['1000','native'],'overview_1000_native':['overview','1000','native'],'region':['region']}
 
 
-def context_manifest(slide,points,views,folder):
+def context_manifest(slide,points,views,folder,*,images=None):
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
+    if images is None:images={}
+    info=slide.info()
+    calibrated=all(info['mpp'])
     xs,ys=zip(*points);cx,cy=(min(xs)+max(xs))/2,(min(ys)+max(ys))/2
     tiles=[]
     for view in views:
         if view in {'500','1000'}:
-            if not all(slide.info()['mpp']):raise ValueError('Micron views require calibration; choose native or selected-region context')
+            if not calibrated:raise ValueError('Micron views require calibration; choose native or selected-region context')
             w,h=[max(1,round(int(view)/m)) for m in slide.mpp]
         elif view=='native':w=h=512
         if view=='overview':rect=[0,0,*slide.dimensions]
         elif view=='region':
             x,y=math.floor(min(xs)),math.floor(min(ys));rect=[x,y,math.ceil(max(xs))-x,math.ceil(max(ys))-y]
         else:
-            x,y=max(0,math.floor(cx-w/2)),max(0,math.floor(cy-h/2))
-            right,bottom=min(slide.dimensions[0],math.ceil(cx+w/2)),min(slide.dimensions[1],math.ceil(cy+h/2))
+            # Round the origin once. A half-pixel centre must not turn a
+            # nominal 512-pixel native field into a 513-pixel one.
+            left,top=math.floor(cx-w/2),math.floor(cy-h/2)
+            x,y=max(0,left),max(0,top)
+            right,bottom=min(slide.dimensions[0],left+w),min(slide.dimensions[1],top+h)
             rect=[x,y,right-x,bottom-y]
         size=output_size(rect,0 if view=='native' else 1024)
-        tid=f't{len(tiles):07d}';data=png(render(slide,rect,size));(folder/(tid+'.png')).write_bytes(data)
-        tiles.append({'id':tid,'rect':rect,'view':view,'content_pixels':list(size),'effective_mpp':None if not all(slide.info()['mpp']) else [rect[2]*slide.mpp[0]/size[0],rect[3]*slide.mpp[1]/size[1]],'physical_size_um':None if not all(slide.info()['mpp']) else [rect[2]*slide.mpp[0],rect[3]*slide.mpp[1]],'sha256':hashlib.sha256(data).hexdigest()})
-    overview=png(slide.overview(1024));(folder/'overview.png').write_bytes(overview)
+        key=(*rect,*size)
+        if key not in images:
+            images[key]=png(render(slide,rect,size))
+        data=images[key]
+        tid=f't{len(tiles):07d}'
+        (folder/(tid+'.png')).write_bytes(data)
+        physical=[n*m for n,m in zip(rect[2:],slide.mpp)] if calibrated else None
+        tiles.append({'id':tid,'rect':rect,'view':view,'content_pixels':list(size),
+                      'effective_mpp':[n/s for n,s in zip(physical,size)] if calibrated else None,
+                      'physical_size_um':physical,'sha256':hashlib.sha256(data).hexdigest()})
+    if 'overview' not in images:
+        images['overview']=png(slide.overview(1024))
+    overview=images['overview']
+    (folder/'overview.png').write_bytes(overview)
     m={'protocol':'context-experiment-v3','context_experiment':True,'omit_overview':True,
-       'slide':slide.info(),'target_mpp':'native','analysis_mpp':slide.info()['mpp'],
+       'slide':info,'target_mpp':'native','analysis_mpp':info['mpp'],
        'overview':{'id':'overview','sha256':hashlib.sha256(overview).hexdigest()},'tiles':tiles,'batches':[[t['id'] for t in tiles]],
        'rejected_rects':[],'coverage':{'retained_tiles':len(tiles),'rejected_tiles':0,'retained_area_mm2':None,'mode':'selected_location_only','note':'Controlled selected-location experiment, not whole-slide coverage.'},
        'center_pixels':[cx,cy]}
@@ -122,14 +137,15 @@ def install(app,get_slide,get_job,engine,DATA,start,configured):
         if len(set(body.conditions))!=len(body.conditions):raise HTTPException(400,'Duplicate conditions')
         if any(any(v in {'500','1000'} for v in CONDITIONS[c]) for c in body.conditions) and not all(slide.info()['mpp']):raise HTTPException(400,'500/1000 micron conditions require calibration; choose native or selected region')
         e={'additional_context':body.additional_context.strip(),'id':uuid.uuid4().hex,'slide_id':body.slide_id,'region_revision':saved['revision'],'region_id':region['id'],'organ':body.organ.strip(),'runs':[]}
+        images={}
         for condition in body.conditions:
             jid=engine.new(body.slide_id,e['organ'],'open','native',8,False)
             engine.set_context(jid,e['additional_context'])
             try:
-                m=context_manifest(slide,region['points'],CONDITIONS[condition],engine.root/jid/'bundle')
+                m=context_manifest(slide,region['points'],CONDITIONS[condition],engine.root/jid/'bundle',images=images)
                 from .bundle import verify_images
                 verify_images(engine.root/jid/'bundle',m,m['batches'][0])
-            except ValueError as exc:
+            except (OSError,ValueError) as exc:
                 engine.jobs[jid]['status']='failed';engine.jobs[jid]['error']=str(exc);engine.save(engine.jobs[jid]);raise HTTPException(400,str(exc))
             job=engine.jobs[jid];job['manifest']=m;job['estimated_calls_per_model']=2;job['status']='prepared';job['experiment_id']=e['id'];engine.save(job)
             e['runs'].append({'condition':condition,'run_id':jid})
@@ -138,7 +154,12 @@ def install(app,get_slide,get_job,engine,DATA,start,configured):
     @app.get('/api/context')
     def context_list(sid:str):
         get_slide(sid)
-        return [json.loads(p.read_text(encoding='utf-8')) for p in sorted(experiments.glob('*.json'),key=lambda p:p.stat().st_mtime,reverse=True) if json.loads(p.read_text(encoding='utf-8'))['slide_id']==sid]
+        result=[]
+        for p in sorted(experiments.glob('*.json'),key=lambda p:p.stat().st_mtime,reverse=True):
+            entry=json.loads(p.read_text(encoding='utf-8'))
+            if entry['slide_id']==sid:
+                result.append(entry)
+        return result
 
     @app.get('/api/context/{eid}')
     def context_status(eid:str):

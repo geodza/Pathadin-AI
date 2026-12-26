@@ -1,11 +1,11 @@
-PATHADIN AI 5.2.0 — SLIDE AND CELL REVIEW TOGETHER
+PATHADIN AI 5.2.1 — SLIDE AND CELL REVIEW TOGETHER
 
 1. START THE NEW VERSION
 Close the previous Pathadin application. Extract the source ZIP into a new folder. Open the extracted project folder and double-click START PATHADIN.bat. Use 64-bit Python 3.12 or 3.13; first-time setup needs internet access. Keep the text window open.
 
 Do not copy an old .venv. To keep results, copy your old data folder while both versions are closed. Keep .env private. IHC does not need an API key. H&E model analysis still needs your own provider key.
 
-If an old interface appears, close the old server, launch from the new folder and press Ctrl+F5 in the browser. Check that the header says Version 5.2.0. Existing full-area runs from 4.3.2 or later can still be reviewed and resumed. An older 1,000-cell hotspot result remains readable, but it cannot become a full-area result without a new preview and count. The app labels these archived limited samples and blocks their limited-plan resume. Keep the old result for comparison. Results from older detection algorithms remain readable; follow their recount notice to create new masks without mixing algorithms. No H&E preparation is needed for IHC counting.
+If an old interface appears, close the old server, launch from the new folder and press Ctrl+F5 in the browser. Check that the header says Version 5.2.1. Existing full-area runs from 4.3.2 or later can still be reviewed and resumed. An older 1,000-cell hotspot result remains readable, but it cannot become a full-area result without a new preview and count. The app labels these archived limited samples and blocks their limited-plan resume. Keep the old result for comparison. Results from older detection algorithms remain readable; follow their recount notice to create new masks without mixing algorithms. No H&E preparation is needed for IHC counting.
 
 2. CHOOSE H&E OR IHC
 Use the tabs at the top: H&E · Histology or IHC · Cell counting. Each tab remembers its own opened slide during the session. The IHC tab hides LLM models, image batching and report synthesis. Regions are stored per slide.

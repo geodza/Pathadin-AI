@@ -26,7 +26,9 @@ class TileDecoderTests(unittest.TestCase):
     def test_heatmap_peak_order_and_empty_class(self):
         logits = np.zeros((1, 3, 112, 112), np.float32)
         logits[:, 0] = 2.
-        self.assertEqual(rt._cells(logits), [])
+        with patch('scipy.ndimage.gaussian_filter') as smooth:
+            self.assertEqual(rt._cells(logits), [])
+            smooth.assert_not_called()
         logits[0, 1, 33, 72] = 8.
         logits[0, 2, 77, 10] = 7.
         logits[0, 2, 11, 55] = 1.99  # Empty score wins

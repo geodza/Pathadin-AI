@@ -179,8 +179,14 @@ def plan(slide, settings, regions, tissue):
             if len(fields) > 20000:
                 raise ValueError('More than 20,000 fields. Use larger regions in separate runs or a coarser counting resolution.')
     np, *_ = dependencies()
-    yy, xx = np.nonzero(np.asarray(overview_mask))
-    center = [float(np.median(xx)) * w/size[0], float(np.median(yy)) * h/size[1]]
+    # Median coordinates from two marginal histograms avoid allocating two
+    # full int64 arrays of selected pixel coordinates on large tissue masks.
+    pixels = np.asarray(overview_mask)
+    def median(axis):
+        counts = np.count_nonzero(pixels, axis=axis).cumsum()
+        n = int(counts[-1])
+        return float(np.searchsorted(counts, [(n+1)//2, n//2+1]).mean())
+    center = [median(0)*w/size[0], median(1)*h/size[1]]
     # Prefer a tissue-rich core, then distance to the selected tissue's center.
     def priority(f):
         x, y, fw, fh = f['core']

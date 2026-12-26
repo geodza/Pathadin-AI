@@ -3,7 +3,13 @@ let ihcRun=null, ihcField=null, ihcImage=null, ihcOverlay=null, ihcCell=null, ih
 let ihcMarkerInfo=[],ihcPanelRequest=0;
 let ihcBusy=false;
 let ihcPresets={},ihcDrafts=[],ihcActiveStroke=null,ihcUnitMode=null;
-let ihcFieldRequest=0,ihcFieldRunId=null;
+let ihcFieldRequest=0,ihcFieldRunId=null,ihcLayerRequest=0,ihcHistoryRequest=0;
+async function withIhcAction(fn){
+  if(ihcBusy)throw Error('Wait for the current IHC operation to finish.');
+  ihcBusy=true;ihcControls();
+  try{return await fn();}
+  finally{ihcBusy=false;ihcControls();}
+}
 function ihcCurrentUnits(){return !slide?null:slide.mpp?.every(Boolean)?'physical':'pixels';}
 const ihcSettingIds=['ihcmarker','ihcprofile','ihccustom','ihcscope','ihcregion','ihcresolution','ihcmpp','ihcmag','ihcunit','ihcsize','ihcmin','ihcmax','ihcdistance','ihcsignal','ihcthresholdmode','ihcweak','ihcmoderate','ihcstrong','ihcringinner','ihcringouter','ihcscoring','ihcbreastconfirm','ihccompleteness','ihcsector'];
 const ihcNumber=(v,d=2)=>v==null?'—':Number(v).toLocaleString(undefined,{maximumFractionDigits:d});
@@ -37,8 +43,8 @@ function ihcControls(){
   $('ihcstart').disabled=!ihcRun||ihcDirty||running||ihcBusy||ihcRun.status==='complete'||Boolean(ihcRun.needs_recount||ihcRun.needs_full_area_preview);
   $('ihccancel').disabled=!running;
   $('ihcpreview').disabled=!slide||running||ihcBusy;
-  $('ihccorrect').disabled=!ihcCell||running;
-  $('ihcsavereview').disabled=!ihcRun||running;
+  $('ihccorrect').disabled=!ihcCell||running||ihcBusy;
+  $('ihcsavereview').disabled=!ihcRun||running||ihcBusy;
   $('ihcinspect').disabled=!ihcRun||running||ihcBusy;
   $('ihcfly').disabled=!ihcField||ihcBusy;
   $('ihcmppwrap').hidden=$('ihcresolution').value!=='mpp';
@@ -57,6 +63,7 @@ function ihcControls(){
   $('ihcscoring').disabled=Boolean(running||ihcBusy||$('ihcworkflow').value==='automatic');
   for(const id of ['ihcquickmarker','ihcauto','ihcmanual','ihcdrawarea'])$(id).disabled=Boolean(running||ihcBusy);
   $('ihchistory').disabled=ihcBusy;
+  $('ihclayer').disabled=ihcBusy;
   for(const id of ['ihcmaskmode','ihcbrush','ihcsavemask','ihcresetmask','ihcdiscardmask'])$(id).disabled=!ihcCell||running||ihcBusy;
   if(ihcRun?.needs_recount)for(const id of ['ihcmaskmode','ihcbrush','ihcsavemask','ihcresetmask'])$(id).disabled=true;
   for(const id of ['ihcsavepreset','ihcloadpreset'])$(id).disabled=!slide||running||ihcBusy;
@@ -98,27 +105,41 @@ function applyIhcSettings(s,restoreWorkflow=false){
 }
 async function ihcRefreshRegions(){
   if(!slide)return;
-  const sid=slide.id;const data=await api(`/api/slides/${sid}/regions`);if(slide?.id!==sid)return;
+  const source=slide;const data=await api(`/api/slides/${source.id}/regions`);if(slide!==source)return;
+  setIhcRegions(data);
+}
+function setIhcRegions(data){
   const previous=$('ihcregion').value;
   $('ihcregion').replaceChildren(new Option('Choose a saved region',''),...data.regions.filter(r=>!['artifact','exclusion'].includes(r.kind)).map(r=>new Option(`${r.name} · ${r.kind}`,r.id)));
   if(data.regions.some(r=>r.id===previous))$('ihcregion').value=previous;
 }
 async function ihcHistory(){
-  const data=await api('/api/ihc/runs');const previous=$('ihchistory').value;
+  const request=++ihcHistoryRequest,data=await api('/api/ihc/runs');
+  if(request!==ihcHistoryRequest)return;
+  const previous=$('ihchistory').value;
   $('ihchistory').replaceChildren(new Option('Saved IHC results…',''),...data.map(r=>new Option(`${r.marker} · ${r.slide.name} · ${r.status} · ${r.created_at.slice(0,16)}`,r.id)));
   if(ihcRun)$('ihchistory').value=ihcRun.id;else $('ihchistory').value=previous;
 }
+function clearIhcField(){
+  ++ihcFieldRequest;++ihcLayerRequest;ihcFieldRunId=null;
+  ihcField=ihcImage=ihcOverlay=ihcCell=null;
+  ihcDrafts=[];ihcActiveStroke=null;$('ihcmaskmode').value='inspect';
+  $('ihccanvaswrap').hidden=true;$('ihcfields').replaceChildren();
+  $('ihcfieldinfo').textContent=$('ihccellnote').textContent='';
+}
 function initIhcForSlide(){
-  ++ihcFieldRequest;ihcFieldRunId=null;
-  clearTimeout(ihcTimer);ihcRun=null;ihcField=null;ihcImage=null;ihcOverlay=null;ihcCell=null;ihcDirty=false;
-  ihcDrafts=[];ihcActiveStroke=null;$('ihcbreastconfirm').checked=false;$('ihcmaskmode').value='inspect';
+  clearIhcField();clearTimeout(ihcTimer);ihcRun=null;ihcDirty=false;
+  $('ihcbreastconfirm').checked=false;
   const units=ihcCurrentUnits();if(ihcUnitMode&&ihcUnitMode!==units){for(const [id,v] of Object.entries({ihcmin:12,ihcmax:350,ihcdistance:3,ihcringinner:1,ihcringouter:4}))$(id).value=v;}ihcUnitMode=units;
   $('ihcsource').textContent=slide?`Current stained image: ${slide.name}`:'Open one stained image first';
   if(slide?.pixel_only)$('ihcunit').value='px';
   ihcProfileForMarker();
   $('ihcstatus').textContent='Select a marker and counting area. Preview segmentation before counting the whole area.';
-  $('ihcsummary').replaceChildren();$('ihccanvaswrap').hidden=true;$('ihcfields').replaceChildren();
-  ihcControls();ihcRefreshRegions().catch(e=>notice(e.message));ihcHistory().catch(e=>notice(e.message));
+  $('ihcsummary').replaceChildren();
+  $('ihcprogress').style.width='0%';$('ihcgeometry').textContent='';
+  $('ihcreviewnote').value='';$('ihcscore').value='';$('ihcexport').removeAttribute('href');
+  $('ihchistory').value='';setIhcRegions({regions:[]});
+  ihcControls();if(slide)ihcHistory().catch(e=>notice(e.message));
   if(typeof renderIhcAreas==='function')renderIhcAreas();
 }
 function renderIhc(){
@@ -147,9 +168,13 @@ function renderIhc(){
   if(r.protocol_estimates){summary.append(el('p',`Interpretation: ${r.protocol_estimates.after_corrections.value??'pending population / control review'}`));for(const [name,c]of Object.entries(r.protocol_estimates))detail.append(el('p',`${name==='automatic'?'Original automatic interpretation':'After corrections'}: ${c.value??'pending population / control review'} (${c.coverage}). ${c.reason}`));}
   if(r.settings.scoring?.startsWith('her2_breast')||r.settings.profile==='her2')detail.append(el('p',`Pathologist HER2 score: ${r.review.her2_score||'not assigned'}${r.review_stale?' · STALE: measurements changed; review again':''}. 2+ requires ISH assessment.`,'hint'));
   const old=$('ihcfields').value;
-  const displayFields=r.hotspot?r.plan.fields.filter(f=>r.completed.includes(f.index)):r.plan.fields;
+  const completed=new Set(r.completed);
+  const displayFields=r.hotspot?r.plan.fields.filter(f=>completed.has(f.index)):r.plan.fields;
   if([...$('ihcfields').options].map(o=>o.value).join(',')!==displayFields.map(f=>f.index).join(',')){$('ihcfields').replaceChildren(...displayFields.map(f=>new Option(`Field ${f.index+1}`,f.index)));}
-  const completed=new Set(r.completed);for(const o of $('ihcfields').options)o.textContent=`Field ${Number(o.value)+1}${completed.has(Number(o.value))?' · saved':''}`;
+  for(const o of $('ihcfields').options){
+    const text=`Field ${Number(o.value)+1}${completed.has(Number(o.value))?' · saved':''}`;
+    if(o.textContent!==text)o.textContent=text;
+  }
   $('ihcfields').value=old!==''&&displayFields.some(f=>f.index===Number(old))?old:r.plan.preview_index;
   $('ihcexport').href=`/api/ihc/runs/${r.id}/export`;
   $('ihcscore').value=r.review.her2_score||'';$('ihcreviewnote').value=r.review.note||'';
@@ -159,7 +184,9 @@ function renderIhc(){
 }
 async function pollIhc(){
   clearTimeout(ihcTimer);if(!ihcRun)return;
-  const rid=ihcRun.id;const data=await api(`/api/ihc/runs/${rid}`);if(ihcRun?.id!==rid)return;
+  const rid=ihcRun.id,previous=ihcRun;
+  const data=await api(`/api/ihc/runs/${rid}`);
+  if(ihcRun!==previous||workflowMode!=='ihc'||data.slide_id!==slide?.id)return;
   ihcRun=data;renderIhc();
   if(data.status==='running')ihcTimer=setTimeout(()=>pollIhc().catch(e=>notice(e.message)),1500);
   else {setActivity('ihc-running',null);await ihcHistory();}
@@ -167,6 +194,7 @@ async function pollIhc(){
 function loadIhcImage(url){return new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(Error('Could not load the IHC field image'));im.src=url;});}
 async function showIhcField(index){
   const rid=ihcRun.id,revision=ihcRun.revision,request=++ihcFieldRequest;
+  ++ihcLayerRequest;
   const data=await api(`/api/ihc/runs/${rid}/fields/${index}`);
   if(ihcRun?.id!==rid||request!==ihcFieldRequest)return;
   const base=`/api/ihc/runs/${rid}/fields/${index}`;
@@ -187,8 +215,10 @@ async function showIhcField(index){
 }
 function drawIhcCanvas(){
   if(!ihcImage||!ihcField)return;
-  const canvas=$('ihccanvas');canvas.width=ihcImage.width;canvas.height=ihcImage.height;
-  const ctx=canvas.getContext('2d');ctx.drawImage(ihcImage,0,0);
+  const canvas=$('ihccanvas');
+  if(canvas.width!==ihcImage.width)canvas.width=ihcImage.width;
+  if(canvas.height!==ihcImage.height)canvas.height=ihcImage.height;
+  const ctx=canvas.getContext('2d');ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(ihcImage,0,0);
   const zoom=$('ihczoom').value;canvas.style.width=zoom==='fit'?'100%':`${canvas.width*Number(zoom)}px`;canvas.style.maxWidth=zoom==='fit'?'100%':'none';
   if($('ihcmasks').checked)ctx.drawImage(ihcOverlay,0,0);
   const f=ihcField.field,[x,y,w,h]=f.rect;const sx=canvas.width/w,sy=canvas.height/h;
@@ -213,7 +243,7 @@ function drawIhcOverlay(item){
 }
 function ihcPointInside(point,points){let inside=false;for(let i=0,j=points.length-1;i<points.length;j=i++){const [a,b]=points[i],[c,d]=points[j];if((b>point[1])!==(d>point[1])&&point[0]<(c-a)*(point[1]-b)/(d-b)+a)inside=!inside;}return inside;}
 $('ihccanvas').addEventListener('click',e=>{
-  if($('ihcmaskmode').value!=='inspect')return;
+  if(ihcBusy||$('ihcmaskmode').value!=='inspect')return;
   if(ihcDrafts.length){notice('Save or discard brush edits before selecting another cell.');return;}
   if(!ihcField)return;const box=e.currentTarget.getBoundingClientRect(),r=ihcField.field.rect;
   const p=[r[0]+(e.clientX-box.left)/box.width*r[2],r[1]+(e.clientY-box.top)/box.height*r[3]];
@@ -225,7 +255,7 @@ $('ihccanvas').addEventListener('click',e=>{
   drawIhcCanvas();ihcControls();
 });
 for(const id of ihcSettingIds)if(id!=='ihcbreastconfirm')$(id).addEventListener('change',ihcSettingsChanged);
-$('ihcbreastconfirm').addEventListener('change',async()=>{if(!ihcRun||ihcDirty){ihcSettingsChanged();return;}try{ihcRun=await api(`/api/ihc/runs/${ihcRun.id}/population-review`,{revision:ihcRun.revision,confirmed:$('ihcbreastconfirm').checked});renderIhc();}catch(e){renderIhc();notice(e.message);}});
+$('ihcbreastconfirm').addEventListener('change',async()=>{if(!ihcRun||ihcDirty){ihcSettingsChanged();return;}try{await withIhcAction(async()=>{ihcRun=await api(`/api/ihc/runs/${ihcRun.id}/population-review`,{revision:ihcRun.revision,confirmed:$('ihcbreastconfirm').checked});renderIhc();});}catch(e){renderIhc();notice(e.message);}});
 $('ihcmarkers').addEventListener('input',()=>{++ihcPanelRequest;ihcSettingsChanged();});
 $('ihcmarker').addEventListener('change',ihcProfileForMarker);
 $('ihcmasks').onchange=drawIhcCanvas;$('ihcslideoverlay').onchange=drawOverlays;
@@ -249,31 +279,40 @@ action('ihcpreview',async()=>{
     const body={slide_id:sid,markers:$('ihcmarkers').value,marker,custom_profile_confirmed:$('ihccustom').checked,settings:ihcSettings()};
     const data=await api('/api/ihc/preview',body);
     if(slide?.id!==sid){await ihcHistory();return;}
-    ihcRun=data;ihcDirty=false;$('ihcfields').replaceChildren();renderIhc();await showIhcField(data.plan.preview_index);await ihcHistory();
+    clearIhcField();ihcRun=data;ihcDirty=false;renderIhc();drawOverlays();
+    await showIhcField(data.plan.preview_index);await ihcHistory();
   }finally{ihcBusy=false;ihcControls();}
 });
-action('ihcstart',async()=>{requireIhcSavedMask();if(typeof regionDraft!=='undefined'&&regionDraft.length)throw Error('Finish or cancel the unfinished polygon before starting the saved counting plan.');if(typeof restoreSlideNavigation==='function')restoreSlideNavigation();ihcRun=await api(`/api/ihc/runs/${ihcRun.id}/start`,{});setActivity('ihc-running','IHC counting locally. Progress and pooled results are in the IHC panel.');renderIhc();await pollIhc();});
+action('ihcstart',()=>withIhcAction(async()=>{requireIhcSavedMask();if(typeof regionDraft!=='undefined'&&regionDraft.length)throw Error('Finish or cancel the unfinished polygon before starting the saved counting plan.');if(typeof restoreSlideNavigation==='function')restoreSlideNavigation();ihcRun=await api(`/api/ihc/runs/${ihcRun.id}/start`,{});setActivity('ihc-running','IHC counting locally. Progress and pooled results are in the IHC panel.');renderIhc();await pollIhc();}));
 action('ihccancel',async()=>{await api(`/api/ihc/runs/${ihcRun.id}/cancel`,{});notice('Stopping after the current field; saved fields are retained.');});
-action('ihcinspect',async()=>{if(ihcDrafts.length)throw Error('Save or discard the mask edits first');const i=Number($('ihcfields').value);ihcRun=await api(`/api/ihc/runs/${ihcRun.id}/fields/${i}/preview`,{});renderIhc();await showIhcField(i);});
+action('ihcinspect',()=>withIhcAction(async()=>{requireIhcSavedMask();const i=Number($('ihcfields').value);ihcRun=await api(`/api/ihc/runs/${ihcRun.id}/fields/${i}/preview`,{});renderIhc();await showIhcField(i);}));
 action('ihcfly',async()=>{if(typeof locateIhcField==='function')await locateIhcField();else if(ihcField){$('slideview').hidden=false;fly([ihcField.field.core]);}});
-action('ihccorrect',async()=>{if(ihcDrafts.length)throw Error('Save or discard the mask edits first');const i=ihcField.index;const body={revision:ihcRun.revision,cell_id:ihcCell.id,intensity:Number($('ihcclass').value),excluded:$('ihcexclude').checked,note:$('ihccorrectionnote').value};if(ihcRun.settings.profile==='membrane')body.membrane_complete=$('ihccomplete').value==='unknown'?null:$('ihccomplete').value==='true';ihcRun=await api(`/api/ihc/runs/${ihcRun.id}/fields/${i}/correct`,body);renderIhc();await showIhcField(i);});
-action('ihcsavereview',async()=>{if(ihcDrafts.length)throw Error('Save or discard mask edits before signing a review');ihcRun=await api(`/api/ihc/runs/${ihcRun.id}/review`,{revision:ihcRun.revision,her2_score:ihcRun.settings.scoring?.startsWith('her2_breast')||ihcRun.settings.profile==='her2'?$('ihcscore').value||null:null,note:$('ihcreviewnote').value});renderIhc();});
+action('ihccorrect',()=>withIhcAction(async()=>{requireIhcSavedMask();const i=ihcField.index;const body={revision:ihcRun.revision,cell_id:ihcCell.id,intensity:Number($('ihcclass').value),excluded:$('ihcexclude').checked,note:$('ihccorrectionnote').value};if(ihcRun.settings.profile==='membrane')body.membrane_complete=$('ihccomplete').value==='unknown'?null:$('ihccomplete').value==='true';ihcRun=await api(`/api/ihc/runs/${ihcRun.id}/fields/${i}/correct`,body);renderIhc();await showIhcField(i);}));
+action('ihcsavereview',()=>withIhcAction(async()=>{if(ihcDrafts.length)throw Error('Save or discard mask edits before signing a review');ihcRun=await api(`/api/ihc/runs/${ihcRun.id}/review`,{revision:ihcRun.revision,her2_score:ihcRun.settings.scoring?.startsWith('her2_breast')||ihcRun.settings.profile==='her2'?$('ihcscore').value||null:null,note:$('ihcreviewnote').value});renderIhc();}));
 $('ihchistory').addEventListener('change',async()=>{
   if(!$('ihchistory').value)return;
   try{
-    requireIhcSavedMask();
+    requireCleanSlide();
+    const request=++slideRequest;
     const saved=await api(`/api/ihc/runs/${$('ihchistory').value}`);
-    if(slide?.id!==saved.slide_id)activateSlide(await api(`/api/slides/${saved.slide_id}`));
+    if(request!==slideRequest||workflowMode!=='ihc')return;
+    const info=slide?.id===saved.slide_id?null:await api(`/api/slides/${saved.slide_id}`);
+    if(request!==slideRequest||workflowMode!=='ihc')return;
+    requireCleanSlide();
+    await withIhcAction(async()=>{
+    if(info)activateSlide(info);else clearIhcField();
+    $('ihchistory').value=saved.id;
     ihcRun=saved;ihcDirty=false;clearTimeout(ihcTimer);
+    drawOverlays();
     $('ihcmarkers').value=saved.panel.map(m=>m.name).join(', ');await ihcApplyPanel();$('ihcmarker').value=saved.marker;
     const s=saved.settings;
     applyIhcSettings(s,true);$('ihcquickmarker').value=saved.marker;
     await ihcRefreshRegions();$('ihcregion').value=s.region_id||'';ihcDirty=false;renderIhc();
     if(saved.completed.length)await showIhcField(saved.completed.includes(saved.plan.preview_index)?saved.plan.preview_index:saved.completed[0]);
     if(saved.status==='running')await pollIhc();
-  }catch(e){notice(e.message);}
+    });
+  }catch(e){$('ihchistory').value=ihcRun?.id||'';notice(e.message);}
 });
-$('ihcjump').onclick=()=>{$('ihcpanel').open=true;$('ihcpanel').scrollIntoView({behavior:'smooth',block:'start'});};
 $('ihcmarkers').value=localStorage.getItem('pathadin-ihc-markers')||'ER, PR, HER2';
 const ihcInitialMarkerRequest=ihcPanelRequest;
 api('/api/ihc/presets').then(p=>{ihcPresets=p;if(ihcPanelRequest===ihcInitialMarkerRequest)return ihcApplyPanel();}).catch(e=>notice(e.message));ihcHistory().catch(e=>notice(e.message));ihcControls();
@@ -308,7 +347,15 @@ function ihcLayerHint(){
   const mode=$('ihclayer').value;
   $('ihclayerhint').textContent=mode==='stain'?'Positive stain pixels only: negative nuclei are hidden in this view. Display layers do not change the counts.':mode==='negative'?'Only counted negative nuclei are shown in blue. Positive, excluded and out-of-sample objects are hidden. Counts are unchanged.':'Blue contours mark negative nuclei. Yellow, orange and red mark positive intensity classes; grey marks excluded / out-of-sample objects. Check that visible nuclei have a contour.';
 }
-$('ihclayer').onchange=async()=>{ihcLayerHint();if(!ihcField)return;try{ihcOverlay=await loadIhcImage(`/api/ihc/runs/${ihcRun.id}/fields/${ihcField.index}/overlay.png?revision=${ihcRun.revision}&layer=${$('ihclayer').value}`);drawIhcCanvas();drawOverlays();}catch(e){notice(e.message);}};
+$('ihclayer').onchange=async()=>{
+  ihcLayerHint();if(!ihcField)return;
+  const request=++ihcLayerRequest,field=ihcField,rid=ihcRun.id;
+  try{
+    const overlay=await loadIhcImage(`/api/ihc/runs/${rid}/fields/${field.index}/overlay.png?revision=${ihcRun.revision}&layer=${$('ihclayer').value}`);
+    if(request!==ihcLayerRequest||ihcField!==field||ihcRun?.id!==rid)return;
+    ihcOverlay=overlay;drawIhcCanvas();drawOverlays();
+  }catch(e){if(request===ihcLayerRequest)notice(e.message);}
+};
 ihcLayerHint();
 action('ihcdiscardmask',()=>{ihcDrafts=[];ihcActiveStroke=null;drawIhcCanvas();ihcControls();});
 async function saveIhcMask(reset){

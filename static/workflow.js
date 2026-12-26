@@ -23,6 +23,7 @@ async function setWorkflow(mode){
   requireIhcSavedMask();
   workflowChanging=true;
   try{
+    if(typeof slideRequest!=='undefined')++slideRequest;
     workflowSessions[workflowMode]=workflowSnapshot();++ihcPanelRequest;++ihcProtocolRequest;clearTimeout(pollTimer);clearTimeout(ihcTimer);clearTimeout(contextPoll);
     const previousMode=workflowMode;
     if(previousMode==='local')window.localModels?.leave();
@@ -39,13 +40,13 @@ async function setWorkflow(mode){
     if(saved?.slide){
       activateSlide(saved.slide);
       setSlideInputs(saved.path,saved.manualSpacing);
-      if(saved.bounds)viewer.addOnceHandler('open',()=>viewer.viewport.fitBounds(saved.bounds,true));
+      if(saved.bounds&&viewer)viewer.addOnceHandler('open',()=>viewer.viewport.fitBounds(saved.bounds,true));
       if(mode==='he'&&job)await poll();
       if(mode==='ihc'&&saved.ihc){
         const i=saved.ihc;$('ihcmarkers').value=i.markers;await ihcApplyPanel();$('ihcmarker').value=i.marker;$('ihcquickmarker').value=i.quickMarker??i.marker;
         applyIhcSettings(i.settings,true);await ihcRefreshRegions();$('ihcregion').value=i.settings.region_id||'';
-        ihcRun=i.run;ihcField=i.field;ihcImage=i.image;ihcOverlay=i.overlay;ihcDirty=i.dirty;ihcCell=null;
-        if(ihcRun){ihcRun=await api(`/api/ihc/runs/${ihcRun.id}`);renderIhc();if(ihcRun.status==='running')await pollIhc();}
+        ihcRun=i.run;ihcField=i.field;ihcFieldRunId=ihcField?ihcRun?.id:null;ihcImage=i.image;ihcOverlay=i.overlay;ihcDirty=i.dirty;ihcCell=null;
+        if(ihcRun){ihcRun=await api(`/api/ihc/runs/${ihcRun.id}`);renderIhc();if(ihcRun.status==='running')ihcTimer=setTimeout(()=>pollIhc().catch(e=>notice(e.message)),1500);else setActivity('ihc-running',null);}
         if(ihcField){$('ihccanvaswrap').hidden=false;drawIhcCanvas();}
       }
     }else{
@@ -106,7 +107,7 @@ async function prepareIhcWorkflow(){
 }
 async function useIhcArea(region){
   if(workflowMode!=='ihc')return;
-  await saveRegions();await ihcRefreshRegions();
+  await saveRegions();
   $('ihcscope').value='region';$('ihcregion').value=region.id;ihcSettingsChanged();
   $('regionpanel').open=false;
   notice('Counting area saved. Preview it from the left panel.');

@@ -91,6 +91,32 @@ class LocalJobTests(unittest.TestCase):
         self.slide.mpp = [1., 1.]
         self.assertEqual(409, reopened.get(self.path+'/slide').status_code)
 
+    def test_bad_history_entry_does_not_hide_valid_jobs(self):
+        created = self.request()
+        self.wait()
+        broken = self.data/'local_runs'/('b'*32+'.sqlite')
+        broken.write_bytes(b'broken database')
+        (self.data/'slides.json').write_text(json.dumps({SID: {'name':'generated.png'}}))
+        history = self.client.get(PREFIX,params={'slide_id':SID}).json()['jobs']
+        recent = self.client.get('/api/local/recent').json()['runs']
+        self.assertEqual([j['id'] for j in history],[created['id']])
+        self.assertEqual([j['id'] for j in recent],[created['id']])
+        self.assertEqual(broken.read_bytes(),b'broken database')
+
+    def test_edge_window_is_inferred_once_and_centres_keep_one_owner(self):
+        # Width 225 leaves a single-pixel final core. The last two inputs
+        # both start at 97, but the cores own distinct detections.
+        self.slide = self.sample((225,128))
+        model = self.factory.return_value
+        model.predict = lambda tile:[dict(x=x+.5,y=50,label=0,score=.9)
+                                     for x in (0,15,126,127)]
+        with patch.object(model,'predict',wraps=model.predict) as predict:
+            self.request()
+            job = self.wait()
+        self.assertEqual(job['done'],3)
+        self.assertEqual(predict.call_count,2)
+        self.assertEqual([p['x'] for p in self.viewport()['points']],[.5,15.5,112.5,223.5,224.5])
+
     def viewport(self, **kw):
         params = dict(x=0, y=0, w=self.slide.dimensions[0], h=self.slide.dimensions[1])
         params.update(kw)
@@ -246,6 +272,14 @@ class LocalJobTests(unittest.TestCase):
         self.assertTrue(result['density'])
         self.assertEqual(sum(sum(b['counts']) for b in result['bins']), total)
         self.assertFalse(self.viewport(density=True, threshold=.30)['bins'])
+        initial = self.viewport(w=51,h=48)['points'][0]
+        for revision,(label,excluded) in enumerate(((0,False),(0,True),(1,True),(1,False))):
+            reviewed = self.client.post(self.path+'/review',json={
+                'id':initial['id'],'revision':revision,'label':label,'excluded':excluded}).json()
+            bins = self.viewport(density=True,threshold=.29)['bins']
+            self.assertEqual([sum(b['counts'][i] for b in bins) for i in range(2)],reviewed['counts'])
+            self.assertEqual(sum(sum(b['counts']) for b in self.viewport(
+                density=True,threshold=.29,excluded=True)['bins']),total)
         self.assertEqual(len(self.client.get(self.path+'/export.geojson').json()['features']), total)
         self.assertFalse(self.viewport(x=1300, y=1400)['points'])
         points = self.viewport(w=51, h=48)['points']

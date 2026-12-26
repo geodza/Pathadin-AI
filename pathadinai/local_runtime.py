@@ -204,13 +204,20 @@ def _boxes(out, fmt, edge, n_classes):
             for i in _nms(boxes, centres, scores, classes)]
 
 
-def _area_20x(rgb):
-    """Exact 8:5 area resampling of the 0.5 µm/px cell tile to 0.8 µm/px."""
+@lru_cache(maxsize=1)
+def _area_weights():
     # Integral overlaps of eight source intervals with five destination intervals.
     source = np.arange(8)[:, None] * 5
     dest = np.arange(5)[None, :] * 8
     weights = np.maximum(0, np.minimum(source + 5, dest + 8) - np.maximum(source, dest))
     weights = weights.astype(np.float32) / 8
+    weights.setflags(write=False)
+    return weights
+
+
+def _area_20x(rgb):
+    """Exact 8:5 area resampling of the 0.5 µm/px cell tile to 0.8 µm/px."""
+    weights = _area_weights()
     result = rgb.astype(np.float32)
     for axis in (0, 1):
         rows = np.moveaxis(result, axis, -1)
@@ -226,13 +233,13 @@ def _cells(logits):
     if logits.ndim != 4 or logits.shape[:2] != (1, 3):
         raise ValueError('Expected SoftCTM logits for empty space, background cells and tumour cells.')
     probabilities = softmax(logits[0], axis=0)
-    foreground = gaussian_filter(1 - probabilities[0], sigma=3, mode='mirror')
     # At 0.5 µm/px, the published 3 µm centre separation is 6 pixels.
     # Discard empty and completely flat neighbourhoods before tie suppression.
     # A blank padded tile can otherwise create >1 million equal peak candidates.
     valid = np.maximum(probabilities[1], probabilities[2]) > probabilities[0]
     if not valid.any():
         return []
+    foreground = gaussian_filter(1 - probabilities[0], sigma=3, mode='mirror')
     valid &= foreground == maximum_filter(foreground, size=13, mode='nearest')
     valid &= foreground > minimum_filter(foreground, size=13, mode='nearest')
     ys, xs = np.nonzero(valid)

@@ -3,7 +3,9 @@ const $ = id => document.getElementById(id);
 const fmtMpp = v => v == null ? 'missing' : String(Number(Number(v).toPrecision(4)));
 const token = document.querySelector('meta[name="pathadinai-token"]').content;
 let accountIds=[];const activities=new Map();
-let config, slide, job, viewer, pollTimer, currentGeo, geoKey, noticeTimer;
+let config, slide, job, viewer, pollTimer, currentGeo, noticeTimer;
+let slideRequest=0, geoRequest=0, previewRequest=0, pollRequest=0, maskRequest=0;
+let gridLayer=null;
 let previewPlanHash=null,previewBatch=0,previewSource='proposed',previewOverlays=[];
 let tissueMask=null, maskCanvas=null, maskDirty=false, maskMode="pan", maskUndo=null, maskLoading=false;
 function notice(text) { $('message').textContent=text; $('message').hidden=false; clearTimeout(noticeTimer); noticeTimer=setTimeout(()=>$('message').hidden=true,9000); }
@@ -26,7 +28,7 @@ async function api(path, data) {
   if(!r.ok){let error;try{error=await r.json();}catch{error={detail:r.statusText};}throw Error(apiErrorMessage(error.detail,r.statusText));}
   return r.json();
 }
-function action(id,fn){$(id).addEventListener('click',async()=>{try{setActivity(id,$(id).textContent+'…');await fn();}catch(e){notice(e.message);}finally{setActivity(id,null);}});}
+function action(id,fn){$(id).addEventListener('click',async()=>{if(activities.has(id))return;try{setActivity(id,$(id).textContent+'…');await fn();}catch(e){notice(e.message);}finally{setActivity(id,null);}});}
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function addModel(provider='openai',model='') {
   const box=el('div',undefined,'model-entry');
@@ -100,6 +102,10 @@ function slideGeometry(info){
   ].filter(Boolean).join(' · ');
 }
 function activateSlide(info,path){
+  ++slideRequest;++previewRequest;++geoRequest;++pollRequest;gridLayer=null;
+  $('previewsummary').textContent='';$('previewstatus').textContent='Preview proposed batch';
+  $('previewprev').disabled=$('previewnext').disabled=true;
+  $('evidencestages').replaceChildren();
   if(path)slidePaths.set(info,path);
   restoreSlideInputs(info);
   previewPlanHash=null;previewBatch=0;$('previewimages').replaceChildren();previewOverlays=[];
@@ -139,10 +145,17 @@ function drawOverlays(){
   const put=(rect,cls,title)=>{const node=el('div',undefined,cls);node.title=title||'';viewer.addOverlay({element:node,location:item.imageToViewportRectangle(...rect),checkResize:false});};
   // Canvas draws large grids without creating thousands of DOM overlay nodes.
   if(job?.manifest&&($('showgrid').checked||$('showrejected').checked)){
-    const canvas=document.createElement('canvas');const [w,h]=job.manifest.slide.dimensions;canvas.width=2048;canvas.height=Math.max(1,Math.round(2048*h/w));const ctx=canvas.getContext('2d');ctx.scale(2048/w,canvas.height/h);ctx.lineWidth=w/2048;
-    if($('showgrid').checked){ctx.strokeStyle='#327958aa';for(const t of job.manifest.tiles)ctx.strokeRect(...t.rect);}
-    if($('showrejected').checked){ctx.fillStyle='#88888828';for(const r of job.manifest.rejected_rects)ctx.fillRect(...r);}
-    canvas.style.pointerEvents='none';viewer.addOverlay({element:canvas,location:item.imageToViewportRectangle(0,0,w,h),checkResize:false});
+    const [w,h]=job.manifest.slide.dimensions,grid=$('showgrid').checked,rejected=$('showrejected').checked;
+    const key=[job.id,job.manifest.fingerprint,grid,rejected].join('/');
+    if(gridLayer?.key!==key){
+      const canvas=document.createElement('canvas'),scale=2048/Math.max(w,h);
+      canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+      const ctx=canvas.getContext('2d');ctx.scale(canvas.width/w,canvas.height/h);ctx.lineWidth=1/scale;
+      if(grid){ctx.strokeStyle='#327958aa';for(const t of job.manifest.tiles)ctx.strokeRect(...t.rect);}
+      if(rejected){ctx.fillStyle='#88888828';for(const r of job.manifest.rejected_rects)ctx.fillRect(...r);}
+      canvas.style.pointerEvents='none';gridLayer={key,canvas};
+    }
+    viewer.addOverlay({element:gridLayer.canvas,location:item.imageToViewportRectangle(0,0,w,h),checkResize:false});
   }
   if(maskCanvas&&$('showmask').checked){maskCanvas.style.pointerEvents='none';maskCanvas.style.opacity='0.35';viewer.addOverlay({element:maskCanvas,location:item.imageToViewportRectangle(0,0,...slide.dimensions),checkResize:false});}
   if(currentGeo){const features=currentGeo.features.filter(f=>$('overlaystage').value==='all'||f.properties.source==='final');
@@ -153,8 +166,12 @@ function drawOverlays(){
   if(typeof drawIhcOverlay==='function')drawIhcOverlay(item);
 }
 async function loadGeo(){
-  const index=$('overlaymodel').value;currentGeo=null;
-  if(job&&index!==''){currentGeo=await api(`/api/runs/${job.id}/geojson/${index}`);}drawOverlays();
+  const index=$('overlaymodel').value,jid=job?.id,owner=viewer,request=++geoRequest;
+  currentGeo=null;drawOverlays();
+  if(!jid||index==='')return false;
+  const data=await api(`/api/runs/${jid}/geojson/${index}`);
+  if(request!==geoRequest||job?.id!==jid||owner!==viewer||$('overlaymodel').value!==index)return false;
+  currentGeo=data;drawOverlays();return true;
 }
 function renderCards(){
   if(!job.models.length)return;
@@ -167,7 +184,7 @@ function renderCards(){
       card.append(el('p',final.explanation));
       if(final.grade)card.append(el('p','Provisional architectural grade: '+final.grade));
       if(r.flags?.length)card.append(el('p','Protocol flags: '+r.flags.join(', '),'warning'));
-      for(const region of final.regions){const b=el('button',region.morphology,'region-button');b.append(el('small',region.role.toUpperCase()+' · '+region.tile_ids.join(', ')));b.onclick=async()=>{try{$('overlaymodel').value=String(index);await loadGeo();const ids=new Set(region.tile_ids);fly(job.manifest.tiles.filter(t=>ids.has(t.id)).map(t=>t.rect));}catch(e){notice(e.message);}};card.append(b);}
+      for(const region of final.regions){const b=el('button',region.morphology,'region-button');b.append(el('small',region.role.toUpperCase()+' · '+region.tile_ids.join(', ')));b.onclick=async()=>{try{$('overlaymodel').value=String(index);if(!await loadGeo())return;const ids=new Set(region.tile_ids);fly(job.manifest.tiles.filter(t=>ids.has(t.id)).map(t=>t.rect));}catch(e){notice(e.message);}};card.append(b);}
       if(final.differential.length)card.append(el('p','Differential: '+final.differential.join('; ')));
       for(const e of final.count_based_estimates)card.append(el('p',`ESTIMATE — NOT A COUNT: ${e.label}: ${e.estimate}. ${e.note}`,'warning'));
       for(const f of final.requested_followups)card.append(el('p',`Requested ${f.type}: ${f.ask}\nWould resolve: ${f.would_resolve}`));
@@ -199,9 +216,67 @@ function renderJob(){
   if(!active)drawOverlays();
   setActivity('run',active?$('phase').textContent+' · '+$('progresslabel').textContent+' · '+(job.models||[]).map(m=>m.phase||'').filter(Boolean).join(' / '):null);
 }
-async function poll(){if(!job)return;try{job=await api(`/api/runs/${job.id}`);renderJob();if(['queued','preparing','running'].includes(job.status)){pollTimer=setTimeout(poll,1200);}else{await refreshConfig();}}catch(e){notice(e.message);}}
-async function openSlideFile(browse=false){
+async function poll(){
+  clearTimeout(pollTimer);
+  if(!job)return;
+  const id=job.id,owner=viewer,request=++pollRequest,manifest=job.manifest;
+  const known=manifest?.fingerprint,endpoint=`/api/runs/${id}`;
+  const current=()=>pollRequest===request&&owner===viewer&&job?.id===id;
+  let next;
+  try{
+    next=await api(known?endpoint+'?known_manifest='+encodeURIComponent(known):endpoint);
+    if(!current())return;
+    if(next.unchanged_manifest){
+      if(known&&next.id===id&&known===next.unchanged_manifest){
+        next.manifest=manifest;
+        delete next.unchanged_manifest;
+      }else next=await api(endpoint);
+    }
+    if(next.id!==id||next.unchanged_manifest)throw Error('The saved run changed. Refresh its status and try again.');
+  }
+  catch(e){
+    if(current()){
+      notice(e.message);
+      if(!job.status||['queued','preparing','running'].includes(job.status))pollTimer=setTimeout(poll,4000);
+    }
+    return;
+  }
+  if(!current())return;
+  job=next;renderJob();
+  if(['queued','preparing','running'].includes(job.status))pollTimer=setTimeout(poll,1200);
+  else await refreshConfig();
+}
+function resetReport(){
+  clearTimeout(pollTimer);++pollRequest;job=null;currentGeo=null;setActivity('run',null);
+  $('history').value='';$('loadprepared').hidden=true;$('additionalcontext').disabled=false;
+  $('phase').textContent='Ready to review tissue mask';
+  $('progresslabel').textContent='—';$('progressbar').style.width='0%';
+  $('coverageinfo').textContent='Review and save the tissue mask before preparation.';
+  $('fingerprint').textContent='Bundle fingerprint appears after preparation';
+  $('callestimate').textContent='—';$('agreement').textContent='AWAITING ANALYSIS';
+  $('cancel').disabled=true;$('reads').replaceChildren(el('div','Prepare the slide to start a new analysis.','read-empty'));
+  $('analyze').disabled=true;$('analyze').textContent='Analyze with selected models →';
+  for(const id of ['export','exporttiles']){$(id).classList.add('disabled');$(id).removeAttribute('href');}
+  $('overlaymodel').replaceChildren(new Option('No model annotations',''));
+}
+function applyFieldSettings(f){
+  $('fieldmode').value=f.mode;setFieldSizes();$('fieldsize').value=f.size;
+  $('fieldoutput').value=f.output_edge;$('fielddetail').checked=f.detail;
+  $('fieldoverlap').value=f.overlap||0;$('secondpass').checked=Boolean(f.second_pass);
+  $('secondmag').value=String(f.second_pass||10);$('batchsize').value=f.batch_size;
+  updateFieldHint();
+}
+function requireCleanSlide(){
   if(maskDirty||regionDirty||regionDraft.length)throw Error('Save or discard the current edits before opening another slide.');
+  if(typeof workflowChanging!=='undefined'&&workflowChanging)throw Error('Wait for the workspace to finish loading.');
+  if(typeof workflowMode!=='undefined'&&workflowMode==='ihc'){
+    requireIhcSavedMask();
+    if(ihcBusy)throw Error('Wait for the IHC operation to finish.');
+  }
+}
+async function openSlideFile(browse=false){
+  requireCleanSlide();
+  const request=++slideRequest;
   const controls=['browse','open','path','mppx','mppy'].map($).filter(c=>!c.disabled);
   for(const control of controls)control.disabled=true;
   try{
@@ -217,23 +292,19 @@ async function openSlideFile(browse=false){
     try{
       info=await api('/api/slides',{path,manual_mpp:manual});
     }catch(error){
+      if(request!==slideRequest)return;
       if(!slide){setSlideInputs(path,manual||[]);throw error;}
       restoreSlideInputs(slide);
       throw Error(error.message+' The previous slide remains open.');
     }
     // Keep the previous viewer and report intact until the new source is registered.
-    $('message').hidden=true;clearTimeout(pollTimer);job=null;currentGeo=null;
-    $('phase').textContent='Ready to review tissue mask';
-    $('progresslabel').textContent='—';$('progressbar').style.width='0%';
-    $('coverageinfo').textContent='Review and save the tissue mask before preparation.';
-    $('fingerprint').textContent='Bundle fingerprint appears after preparation';
-    $('callestimate').textContent='—';$('agreement').textContent='AWAITING ANALYSIS';
-    $('cancel').disabled=true;$('reads').replaceChildren(el('div','Prepare the slide to start a new analysis.','read-empty'));
-    $('analyze').disabled=true;$('export').classList.add('disabled');
-    $('overlaymodel').replaceChildren(new Option('No model annotations',''));
+    if(request!==slideRequest)return;
+    requireCleanSlide();
+    $('message').hidden=true;
+    if(workflowMode==='he')resetReport();else{job=null;currentGeo=null;}
     activateSlide(info,path);
-    $('additionalcontext').value='';$('additionalcontext').disabled=false;
-    if(workflowMode==='local')return;
+    $('additionalcontext').value='';
+    if(workflowMode!=='he')return;
     await refreshConfig();
     $('loadprepared').hidden=!config.runs.some(r=>r.slide_id===slide?.id&&['prepared','partial','cancelled','interrupted','complete'].includes(r.status));
   }finally{for(const control of controls)control.disabled=false;}
@@ -241,13 +312,21 @@ async function openSlideFile(browse=false){
 action('browse',()=>openSlideFile(true));
 action('open',()=>openSlideFile());
 action('addmodel',()=>addModel());
-action('prepare',async()=>{if(!slide)return;if($('usemask').checked&&(!tissueMask?.reviewed||maskDirty))throw Error('Review the tissue mask and click Save reviewed mask first.');if(!previewPlanHash)throw Error('Preview proposed batch first.');const result=await api('/api/prepare',{field_settings:fieldSettings(),preview_plan_hash:previewPlanHash,slide_id:slide.id,organ:$('organ').value,additional_context:$('additionalcontext').value.trim(),menu:$('menu').value,target_mpp:$('magnification').value==='native'?'native':Number($('magnification').value),batch_size:Number($('batchsize').value),filter_blank:$('blank').checked,mask_revision:$('usemask').checked?tissueMask.revision:null});job={id:result.id};currentGeo=null;await poll();});
+action('prepare',async()=>{if(!slide)return;if($('usemask').checked&&(!tissueMask?.reviewed||maskDirty))throw Error('Review the tissue mask and click Save reviewed mask first.');if(!previewPlanHash)throw Error('Preview proposed batch first.');const owner=viewer;const result=await api('/api/prepare',{field_settings:fieldSettings(),preview_plan_hash:previewPlanHash,slide_id:slide.id,organ:$('organ').value,additional_context:$('additionalcontext').value.trim(),menu:$('menu').value,target_mpp:$('magnification').value==='native'?'native':Number($('magnification').value),batch_size:Number($('batchsize').value),filter_blank:$('blank').checked,mask_revision:$('usemask').checked?tissueMask.revision:null});if(owner!==viewer)return;resetReport();job={id:result.id};await poll();});
 action('analyze',async()=>{if(job.models?.length&&$('additionalcontext').value.trim()!==(job.additional_context||'')&&!confirm('The additional information changed. Start a fresh model analysis using the prepared images? New API charges apply. Previous answers remain in exported run history.'))return;const cap=Number($('budget').value);const planned=job.estimated_calls_per_model||0;if(!Number.isInteger(cap)||cap<Math.max(1,planned)){$('budgethelp').textContent=`This slide needs ${planned} calls per model. Enter a cap of at least ${Math.max(1,planned)}; allow extra for retries.`;$('budget').scrollIntoView({block:'center'});$('budget').focus();$('budget').select();throw Error('Increase the attempt cap beside the Analyze button. No new preparation is needed.');}const models=selectedModels();if(!models.length||models.some(m=>!m.model))throw Error('Select models and enter each exact model ID.');await api(`/api/runs/${job.id}/start`,{models,max_calls:Number($('budget').value),max_output_tokens:8000,concurrency:$('parallel').checked?Number($('concurrency').value):1,reuse_completed:$('reuse').checked,additional_context:$('additionalcontext').value.trim()});await poll();});
 action('cancel',async()=>{await api(`/api/runs/${job.id}/cancel`,{});notice('Cancellation requested. An in-flight API request may finish and incur cost.');});
 action('home',()=>viewer?.viewport.goHome());action('zoomin',()=>viewer?.viewport.zoomBy(1.5));action('zoomout',()=>viewer?.viewport.zoomBy(1/1.5));
 for(const id of ['showgrid','showrejected','overlaystage'])$(id).addEventListener('change',drawOverlays);
 $('overlaymodel').addEventListener('change',()=>loadGeo().catch(e=>notice(e.message)));
-$('history').addEventListener('change',async()=>{if(!$('history').value)return;try{const next=await api(`/api/runs/${$('history').value}`),info=await api(`/api/slides/${next.slide_id}`);clearTimeout(pollTimer);job=next;currentGeo=null;activateSlide(info);$('organ').value=job.organ;$('additionalcontext').value=job.additional_context||'';$('menu').value=job.menu;$('magnification').value=String(job.settings.target_mpp);$('batchsize').value=job.settings.batch_size;if(job.settings.field_settings){const fs=job.settings.field_settings;$('fieldmode').value=fs.mode;setFieldSizes();$('fieldsize').value=fs.size;$('fieldoutput').value=fs.output_edge;$('fielddetail').checked=fs.detail;$('fieldoverlap').value=fs.overlap||0;$('secondpass').checked=Boolean(fs.second_pass);$('secondmag').value=String(fs.second_pass||10);updateFieldHint();}$('blank').checked=job.settings.filter_blank;$('budget').value=job.max_calls_per_model||500;$('parallel').checked=(job.concurrency||1)>1;$('concurrency').value=String(job.concurrency>1?job.concurrency:4);$('reuse').checked=true;if(job.models.length){$('models').replaceChildren();for(const m of job.models)addModel(m.provider,m.model);}await poll();}catch(e){notice(e.message);}});
+$('history').addEventListener('change',async()=>{const id=$('history').value,request=++slideRequest;if(!id)return;try{
+  requireCleanSlide();
+  const next=await api(`/api/runs/${id}`);
+  if(request!==slideRequest||workflowMode!=='he')return;
+  const info=await api(`/api/slides/${next.slide_id}`);
+  if(request!==slideRequest||workflowMode!=='he')return;
+  requireCleanSlide();resetReport();job=next;$('history').value=id;activateSlide(info);$('organ').value=job.organ;$('additionalcontext').value=job.additional_context||'';$('menu').value=job.menu;$('magnification').value=String(job.settings.target_mpp);$('batchsize').value=job.settings.batch_size;if(job.settings.field_settings)applyFieldSettings(job.settings.field_settings);$('blank').checked=job.settings.filter_blank;$('budget').value=job.max_calls_per_model||500;$('parallel').checked=(job.concurrency||1)>1;$('concurrency').value=String(job.concurrency>1?job.concurrency:4);$('reuse').checked=true;if(job.models.length){$('models').replaceChildren();for(const m of job.models)addModel(m.provider,m.model);}
+  renderJob();if(['queued','preparing','running'].includes(job.status))pollTimer=setTimeout(poll,1200);
+}catch(e){$('history').value=job?.id||'';notice(e.message);}});
 (async()=>{try{await refreshConfig();let count=0;for(const [p,info]of Object.entries(config.providers))for(const model of info.models){addModel(p,model);count++;}if(!count&&config.runs.length){const last=await api(`/api/runs/${config.runs[0].id}`);for(const m of last.models||[])if(config.providers[m.provider]){addModel(m.provider,m.model);count++;}}if(!count){addModel('openai');}}catch(e){notice(e.message);}})();
 function updateMaskControls(){
   const active=job&&['queued','preparing','running'].includes(job.status);
@@ -262,22 +341,24 @@ function updateMaskControls(){
   $('maskstatus').textContent=maskLoading?'Loading or saving tissue mask…':!ready?(slide?'Not detected · click Detect tissue when needed':'Open a slide first'):maskDirty?'Unsaved edits — review and save':`${tissueMask.reviewed?'Reviewed':'Automatic — review needed'} · ${(100*tissueMask.selected_fraction).toFixed(1)}% of overview pixels`;
 }
 async function loadTissueMask(sid,revision,regenerate=false){
+  const request=++maskRequest,owner=viewer;
+  const current=()=>request===maskRequest&&owner===viewer&&slide?.id===sid;
   maskLoading=true;updateMaskControls();
   try{
     let metadata;
     if(regenerate){metadata=await api(`/api/slides/${sid}/mask/generate`,{});}
     else{
       const response=await fetch(`/api/slides/${sid}/mask`+(revision?`?revision=${revision}`:''));
-      if(response.status===404){if(slide?.id===sid){tissueMask=null;maskCanvas=null;}return;}
+      if(response.status===404){if(current()){tissueMask=null;maskCanvas=null;}return;}
       else{if(!response.ok)throw Error('Could not load tissue mask');metadata=await response.json();}
     }
     const im=new Image();im.src=`/api/slides/${sid}/mask.png?revision=${metadata.revision}`;await im.decode();
-    if(slide?.id!==sid)return;
+    if(!current())return;
     tissueMask=metadata;maskCanvas=document.createElement('canvas');maskCanvas.id='tissue-mask-overlay';
     [maskCanvas.width,maskCanvas.height]=metadata.mask_dimensions;
     maskCanvas.getContext('2d').drawImage(im,0,0);maskDirty=false;maskUndo=null;
     setMaskMode('pan');drawOverlays();
-  }finally{if(slide?.id===sid){maskLoading=false;updateMaskControls();}}
+  }finally{if(current()){maskLoading=false;updateMaskControls();}}
 }
 function setMaskMode(mode){
   maskMode=mode;
@@ -304,7 +385,13 @@ function installMaskBrush(){
   surface.addEventListener('pointerdown',e=>{
     if(maskMode==='pan'||!maskCanvas||e.button!==0||maskLoading||job&&['queued','preparing','running'].includes(job.status))return;
     e.preventDefault();e.stopImmediatePropagation();
-    maskUndo=maskCanvas.toDataURL('image/png');painting=true;last=null;surface.setPointerCapture(e.pointerId);paint(e);
+    if(!maskUndo){
+      maskUndo=document.createElement('canvas');
+      maskUndo.width=maskCanvas.width;maskUndo.height=maskCanvas.height;
+    }
+    const snapshot=maskUndo.getContext('2d');
+    snapshot.globalCompositeOperation='copy';snapshot.drawImage(maskCanvas,0,0);
+    painting=true;last=null;surface.setPointerCapture(e.pointerId);paint(e);
   },true);
   surface.addEventListener('pointermove',e=>{if(maskMode==='pan'){painting=false;last=null;return;}if(!painting)return;e.preventDefault();e.stopImmediatePropagation();paint(e);},true);
   function finish(e){if(!painting)return;painting=false;last=null;if(surface.hasPointerCapture(e.pointerId))surface.releasePointerCapture(e.pointerId);e.preventDefault();e.stopImmediatePropagation();}
@@ -314,17 +401,18 @@ action('maskpan',()=>setMaskMode('pan'));
 action('maskinclude',()=>{setMaskMode('include');$('showmask').checked=true;drawOverlays();});
 action('maskexclude',()=>{setMaskMode('exclude');$('showmask').checked=true;drawOverlays();});
 action('masksave',async()=>{
-  const sid=slide.id,revision=tissueMask.revision,png_base64=maskCanvas.toDataURL('image/png').split(',')[1];
+  const sid=slide.id,owner=viewer,revision=tissueMask.revision,png_base64=maskCanvas.toDataURL('image/png').split(',')[1];
   maskLoading=true;updateMaskControls();
   try{
     const metadata=await api(`/api/slides/${sid}/mask/review`,{revision,png_base64});
-    if(slide?.id!==sid)return;
+    if(owner!==viewer||slide?.id!==sid)return;
     await loadTissueMask(sid,metadata.revision);notice('Reviewed mask saved. Preparation will include every tile touching it.');
-  }finally{if(slide?.id===sid){maskLoading=false;updateMaskControls();}}
+  }finally{if(owner===viewer&&slide?.id===sid){maskLoading=false;updateMaskControls();}}
 });
 action('maskreset',()=>loadTissueMask(slide.id,null,true));
-action('maskundo',async()=>{
-  const im=new Image();im.src=maskUndo;await im.decode();const ctx=maskCanvas.getContext('2d');ctx.clearRect(0,0,maskCanvas.width,maskCanvas.height);ctx.drawImage(im,0,0);maskUndo=null;maskDirty=true;updateMaskControls();
+action('maskundo',()=>{
+  if(!maskUndo||!maskCanvas)return;
+  const ctx=maskCanvas.getContext('2d');ctx.save();ctx.globalCompositeOperation='copy';ctx.drawImage(maskUndo,0,0);ctx.restore();maskUndo=null;maskDirty=true;updateMaskControls();
 });
 $('usemask').addEventListener('change',updateMaskControls);
 $('showmask').addEventListener('change',drawOverlays);
@@ -335,7 +423,7 @@ action('loadprepared',async()=>{const saved=config.runs.find(r=>r.slide_id===sli
 
 function fieldSettings(){return {second_pass:$('secondpass').checked?Number($('secondmag').value):null,mode:$('fieldmode').value,overlap:Number($('fieldoverlap').value),size:Number($('fieldsize').value),output_edge:Number($('fieldoutput').value),detail:$('fielddetail').checked,batch_size:Number($('batchsize').value)};}
 function setFieldSizes(){const mode=$('fieldmode').value;const values=mode==='relative'?[10,25,50,100]:mode==='magnification'?[5,10,20,40]:[250,500,750,1000,1500,2000];$('fieldsize').replaceChildren(...values.map(n=>new Option(n+(mode==='relative'?'%':mode==='magnification'?'× nominal':' µm'),n)));$('fieldsize').value=mode==='relative'?'50':mode==='magnification'?'10':'500';if(mode==='magnification'&&$('fieldoutput').value==='0')$('fieldoutput').value='1024';updateFieldHint();}
-function updateFieldHint(){$('secondmag').disabled=!$('secondpass').checked;$('previewarchitecture').disabled=!$('secondpass').checked;previewPlanHash=null;previewBatch=0;$('previewstatus').textContent='Settings changed — preview proposed batch';const mode=$('fieldmode').value;$('fieldhint').textContent=mode==='relative'?`${$('fieldsize').value}% of each fragment's width and height (not area).`:mode==='magnification'?`Nominal ${$('fieldsize').value}×, based on scanner objective (${slide?.objective||'missing'}×). Lower magnification covers more tissue at the selected output size. Preview shows actual microns and pixels. Native detail remains optional. Broader context does not guarantee diagnostic accuracy.`:`${$('fieldsize').value} µm per side; calibrated X/Y spacing. Preview starts near the middle of the largest tissue fragment.`;}
+function updateFieldHint(){++previewRequest;$('secondmag').disabled=!$('secondpass').checked;$('previewarchitecture').disabled=!$('secondpass').checked;previewPlanHash=null;previewBatch=0;$('previewstatus').textContent='Settings changed — preview proposed batch';const mode=$('fieldmode').value;$('fieldhint').textContent=mode==='relative'?`${$('fieldsize').value}% of each fragment's width and height (not area).`:mode==='magnification'?`Nominal ${$('fieldsize').value}×, based on scanner objective (${slide?.objective||'missing'}×). Lower magnification covers more tissue at the selected output size. Preview shows actual microns and pixels. Native detail remains optional. Broader context does not guarantee diagnostic accuracy.`:`${$('fieldsize').value} µm per side; calibrated X/Y spacing. Preview starts near the middle of the largest tissue fragment.`;}
 $('fieldmode').addEventListener('change',setFieldSizes);
 for(const id of ['fieldsize','fieldoutput','fielddetail','fieldoverlap','batchsize','usemask','secondpass','secondmag'])$(id).addEventListener('change',updateFieldHint);
 function showBatchPreview(data,saved){
@@ -351,9 +439,15 @@ function showBatchPreview(data,saved){
  $('previewprev').disabled=previewBatch===0;$('previewnext').disabled=previewBatch>=data.batch_count-1;
 }
 async function previewFields(index=-1,saved=false,passId='primary'){
- if(saved){if(!job?.manifest)throw Error('Load or prepare a run first');previewSource='saved';showBatchPreview(await api(`/api/runs/${job.id}/batch/${index}`),true);return;}
+ const request=++previewRequest,owner=viewer,jid=job?.id;
+ if(saved){
+   if(!job?.manifest)throw Error('Load or prepare a run first');
+   const data=await api(`/api/runs/${jid}/batch/${index}`);
+   if(request!==previewRequest||owner!==viewer||jid!==job?.id)return;
+   previewSource='saved';showBatchPreview(data,true);return;
+ }
  if(!slide)throw Error('Open an image first');if($('usemask').checked&&(!tissueMask?.reviewed||maskDirty))throw Error('Save the reviewed mask first');previewSource='proposed';$('previewstatus').textContent='Rendering exact model inputs…';
- const data=await api('/api/v2/preview',{slide_id:slide.id,field_settings:fieldSettings(),mask_revision:$('usemask').checked?tissueMask.revision:null,batch_index:index,pass_id:passId});showBatchPreview(data,false);
+ const data=await api('/api/v2/preview',{slide_id:slide.id,field_settings:fieldSettings(),mask_revision:$('usemask').checked?tissueMask.revision:null,batch_index:index,pass_id:passId});if(request===previewRequest&&owner===viewer)showBatchPreview(data,false);
 }
 action('previewarchitecture',()=>previewFields(-1,false,'architecture'));$('previewarchitecture').disabled=true;action('previewfields',()=>previewFields());action('previewsaved',()=>previewFields(0,true));action('previewprev',()=>previewFields(Math.max(0,previewBatch-1),previewSource==='saved'));action('previewnext',()=>previewFields(previewBatch+1,previewSource==='saved'));
 

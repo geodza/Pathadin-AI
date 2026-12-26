@@ -1,4 +1,4 @@
-PATHADIN AI 5.2.0 — INDEPENDENT IHC STUDY
+PATHADIN AI 5.2.1 — INDEPENDENT IHC STUDY
 
 For the coordinator:
 1. Start Pathadin normally. Click IHC · Research study at the top.

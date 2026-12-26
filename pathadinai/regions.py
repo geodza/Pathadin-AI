@@ -34,14 +34,53 @@ def merged(intervals):
         else:out.append([a,b])
     return out
 
-def intervals(polys,y):
-    spans=[]
-    for p in polys:
-        xs=[]
-        for a,b in zip(p,p[1:]+p[:1]):
-            if min(a[1],b[1])<y<max(a[1],b[1]):xs.append(a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]))
-        xs.sort();spans.extend(zip(xs[::2],xs[1::2]))
-    return merged(spans)
+def _bands(regions):
+    """Sweep edge spans in Y. Only simultaneously active edges can cross."""
+    edges, cuts = [],set()
+    for i,region in enumerate(regions):
+        kind = region['kind']
+        if kind not in ('tumour','tissue','exclusion'):
+            continue
+        points = region['points']
+        for a,b in zip(points,points[1:]+points[:1]):
+            cuts.add(a[1])
+            if a[1] != b[1]:
+                edges.append((min(a[1],b[1]),max(a[1],b[1]),i,kind,a,b))
+    edges.sort(key=lambda e:e[0])
+    active = []
+    for edge in edges:
+        lo,hi,_,_,a,b = edge
+        active = [old for old in active if old[1]>lo]
+        for _,top,_,_,c,d in active:
+            if max(a[0],b[0])<min(c[0],d[0]) or max(c[0],d[0])<min(a[0],b[0]):
+                continue
+            y = intersection_y(a,b,c,d)
+            if y is not None and lo < y < min(hi,top):
+                cuts.add(y)
+        active.append(edge)
+    ys = sorted(cuts)
+    index,active = 0,[]
+    for low,high in zip(ys,ys[1:]):
+        active = [e for e in active if e[1]>low]
+        while index<len(edges) and edges[index][0]<=low:
+            active.append(edges[index])
+            index+=1
+        if active:
+            yield low,high,active
+
+
+def _spans(active,y):
+    # Pair crossings within each polygon before taking the union by class.
+    intersections = {}
+    for _,_,index,kind,a,b in active:
+        x=a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1])
+        intersections.setdefault((kind,index),[]).append(x)
+    spans={'tumour':[], 'tissue':[], 'exclusion':[]}
+    for (kind,_),xs in intersections.items():
+        xs.sort()
+        spans[kind].extend(zip(xs[::2],xs[1::2]))
+    return {kind:merged(pairs) for kind,pairs in spans.items()}
+
 
 def difference(a,b):
     out=[]
@@ -57,23 +96,17 @@ def difference(a,b):
 def intersect(a,b):return [[max(l,x),min(r,y)] for l,r in a for x,y in b if max(l,x)<min(r,y)]
 
 def measurements(regions,mpp):
-    categories={kind:[r['points'] for r in regions if r['kind']==kind] for kind in ['tumour','tissue','exclusion']}
-    polys=sum(categories.values(),[])
-    edges=[(a,b) for p in polys for a,b in zip(p,p[1:]+p[:1])]
-    cuts={p[1] for poly in polys for p in poly}
-    for i,(a,b) in enumerate(edges):
-        for c,d in edges[i+1:]:
-            if max(a[0],b[0])<min(c[0],d[0]) or max(c[0],d[0])<min(a[0],b[0]):continue
-            y=intersection_y(a,b,c,d)
-            if y is not None:cuts.add(y)
-    areas=[0.,0.,0.];ys=sorted(cuts)
-    for low,high in zip(ys,ys[1:]):
-        for y in [low+(high-low)*.25,low+(high-low)*.75]:
-            excluded=intervals(categories['exclusion'],y)
-            tumour=difference(intervals(categories['tumour'],y),excluded)
-            tissue=difference(intervals(categories['tissue'],y),excluded)
+    areas=[0.,0.,0.]
+    for low,high,active in _bands(regions):
+        for y in (low+(high-low)*.25,low+(high-low)*.75):
+            spans=_spans(active,y)
+            tumour=difference(spans['tumour'],spans['exclusion'])
+            tissue=difference(spans['tissue'],spans['exclusion'])
             within=intersect(tumour,tissue)
-            for i,spans in enumerate([tumour,tissue,within]):areas[i]+=sum(b-a for a,b in spans)*(high-low)/2
+            for i,parts in enumerate([tumour,tissue,within]):
+                areas[i]+=sum(b-a for a,b in parts)*(high-low)/2
+
+
     factor=mpp[0]*mpp[1]/1e6 if all(mpp) else None
     individual=[]
     for r in regions:

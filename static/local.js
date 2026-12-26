@@ -13,7 +13,7 @@ window.localModels = (() => {
   const loaded = () => Boolean(viewer?.world.getItemCount());
   let library=[], run=null, point=null, layer=null, points=null, bins=null, pollId, viewId;
   let generation=0, seq=0, refreshing=false, submitting=false, density=false, drawn=[], hidden=new Set();
-  let requestedRun=null;
+  let requestedRun=null,historyLoading=false,heatCache=null;
   const chosen = () => library.find(m=>m.id===ui('Model').value);
   const busy = () => ['running','pausing'].includes(run?.status);
   const fail = err => {
@@ -46,14 +46,14 @@ window.localModels = (() => {
     ui('Mask').hidden=scope!=='tissue';
     ui('Spec').textContent=m?[m.stain,m.edge+' px',m.mpp+' µm/px',m.labels.length+' classes'].join(' · '):'Import SoftCTM or a compatible ONNX detector.';
     ui('Install').hidden=!!m||refreshing;
-    ui('Start').disabled=!!(submitting||busy()||!m||!loaded()||!calibrated||!ui('Device').value);
+    ui('Start').disabled=!!(submitting||busy()||refreshing||historyLoading||!m||!loaded()||!calibrated||!ui('Device').value);
     ui('Start').textContent=submitting?'Planning tiles…':busy()?'Running…':scope==='preview'?'Run preview':'Run analysis';
     ui('Pause').hidden=!run||run.status==='complete';
     ui('Pause').disabled=submitting||run?.status==='pausing';
     ui('Pause').textContent=busy()?(run.status==='pausing'?'Pausing…':'Pause after this tile'):'Resume run';
     for (const id of ['Fit','Draw','Pan','Polygon','Mask'])ui(id).disabled=!loaded();
     for (const id of ['Device','Model','Scope'])ui(id).disabled=busy()||submitting||refreshing;
-    ui('History').disabled=busy()||submitting||!ui('History').options.length||(!run&&ui('History').options.length===1);
+    ui('History').disabled=historyLoading||busy()||submitting||!ui('History').options.length||(!run&&ui('History').options.length===1);
     ui('Locate').hidden=!run;
     ui('Clear').hidden=!run||busy()||submitting;
     ui('UseHE').hidden=!workflowSessions.he?.slide||workflowSessions.he.slide.id===slide?.id;
@@ -73,7 +73,7 @@ window.localModels = (() => {
   function specLine(m){return [m.name,m.version,m.stain,m.mpp+' µm/px',m.id.slice(0,8)].join(' · ');}
   async function loadLibrary(id){
     if(refreshing)return;
-    refreshing=true;
+    refreshing=true;controls();
     const old=id||ui('Model').value,device=ui('Device').value;
     try{
       const data=await api(apiRoot+'models');
@@ -118,7 +118,7 @@ window.localModels = (() => {
   on('UseHE',()=>{
     canReplace();const s=workflowSessions.he;
     if(!s?.slide)return;
-    $('path').value=s.path||'';activateSlide(s.slide);
+    activateSlide(s.slide);
     if(s.bounds)viewer.addOnceHandler('open',()=>viewer.viewport.fitBounds(s.bounds,true));
   });
   on('RecentClose',()=>ui('RecentModal').close());
@@ -168,7 +168,7 @@ window.localModels = (() => {
     labels.forEach((name,i)=>{
       const row=el('label',undefined,'lm-class'),check=el('input'),key=el('span'),count=el('strong',run?fmt(run.counts[i]):'—');
       check.type='checkbox';check.checked=!hidden.has(i);
-      check.onchange=()=>{if(check.checked)hidden.delete(i);else hidden.add(i);select(null);paint();};
+      check.onchange=()=>{if(check.checked)hidden.delete(i);else hidden.add(i);heatCache=null;select(null);};
       key.style.background=colour(i);row.append(check,key,el('span',name),count);ui('Labels').append(row);
     });
   }
@@ -216,7 +216,9 @@ window.localModels = (() => {
     const result=await api(byId(id)+'/review',body);
     if(run?.id!==id)return;
     if(body.excluded)ui('ShowExcluded').checked=true;
-    run=result;select(null);render();await requestView();
+    if(result.revision>=run.revision)run=result;
+    if(point===p)select(null);
+    render();await requestView();
   }
   on('Save',()=>review('save'));on('Drop',()=>review('toggle'));on('Restore',()=>review('reset'));on('Deselect',()=>select(null));
   function rect(){
@@ -249,11 +251,24 @@ window.localModels = (() => {
     if(run.scope==='preview')frame(run.bounds,'#375f56');
     const opacity=+ui('Alpha').value/100;
     if(bins){
-      const heat=bins.map(b=>{
-        const values=b.counts.map((n,i)=>hidden.has(i)?0:n),peak=Math.max(...values);
-        return {...b,n:sum(values),dominant:values.indexOf(peak)};
-      });
-      const max=Math.max(1,...heat.map(b=>b.n));
+      // Panning changes geometry only. Recalculate density once per response
+      // or class filter, instead of allocating arrays on every animation frame.
+      if(heatCache?.bins!==bins){
+        let max=1;
+        const heat=bins.map(b=>{
+          let n=0,peak=0,dominant=0;
+          for(let i=0;i<b.counts.length;i++){
+            if(hidden.has(i))continue;
+            const count=b.counts[i];
+            n+=count;
+            if(count>peak){peak=count;dominant=i;}
+          }
+          max=Math.max(max,n);
+          return {x:b.x,y:b.y,w:b.w,h:b.h,n,dominant};
+        });
+        heatCache={bins,heat,max};
+      }
+      const {heat,max}=heatCache;
       for(const b of heat){
         if(!b.n)continue;
         ctx.globalAlpha=opacity*(.12+.8*Math.sqrt(b.n/max));
@@ -285,11 +300,11 @@ window.localModels = (() => {
     const query=new URLSearchParams({...r,threshold:ui('Score').value,density,excluded:ui('ShowExcluded').checked});
     const result=await api(byId(run.id)+'/points?'+query);
     if(turn!==seq)return;
-    points=result.density?null:result.points;bins=result.density?result.bins:null;
+    heatCache=null;points=result.density?null:result.points;bins=result.density?result.bins:null;
     paint();
   }
   function scheduleView(){
-    clearTimeout(viewId);viewId=setTimeout(safe(requestView),100);
+    ++seq;clearTimeout(viewId);viewId=setTimeout(safe(requestView),100);
   }
   function switchMode(heat){
     density=heat;ui('Dots').setAttribute('aria-pressed',String(!heat));ui('Heat').setAttribute('aria-pressed',String(heat));
@@ -301,7 +316,7 @@ window.localModels = (() => {
   ui('ShowExcluded').onchange=ui('Visible').onchange=()=>{select(null);scheduleView();};
   function show(next){
     const changed=run?.id!==next?.id;
-    if(changed){++seq;hidden.clear();points=bins=null;select(null);fail(null);}
+    if(changed){++seq;hidden.clear();heatCache=points=bins=null;select(null);fail(null);}
     if(!changed&&run&&next.revision<run.revision){if(busy())schedulePoll(run.id);return;}
     run=next;render();clearTimeout(pollId);
     if(!run)return;
@@ -324,7 +339,7 @@ window.localModels = (() => {
     },ms);
   }
   async function start(){
-    if(!loaded()||!chosen()||submitting||busy())return;
+    if(!loaded()||!chosen()||submitting||refreshing||historyLoading||busy())return;
     if(regionDraft.length||regionDirty||maskDirty)throw Error('Finish the polygon and save your region or mask edits first.');
     const scope=ui('Scope').value, r=rect(),gen=generation;
     if(scope==='region'&&!ui('Region').value)throw Error('Draw or choose a saved polygon.');
@@ -348,8 +363,14 @@ window.localModels = (() => {
     finally{submitting=false;controls();}
   });
   async function history(id,gen){
-    const {jobs}=await api(apiRoot+'jobs?slide_id='+id);
+    let jobs;
+    try{({jobs}=await api(apiRoot+'jobs?slide_id='+id));}
+    catch(error){
+      if(gen!==generation)return;
+      historyLoading=false;requestedRun=null;controls();throw error;
+    }
     if(gen!==generation)return;
+    historyLoading=false;
     ui('History').replaceChildren(...jobs.map(r=>new Option(names[r.scope]+' · '+r.model_name+' · '+new Date(r.created_at).toLocaleString()+' · '+r.status,r.id)));
     if(!jobs.length)ui('History').add(new Option('No runs yet',''));
     const target=jobs.find(r=>r.id===requestedRun);requestedRun=null;
@@ -392,7 +413,7 @@ window.localModels = (() => {
   new MutationObserver(()=>{if(isHere())populateRegions();}).observe($('regionlist'),{childList:true});
   function leave(){
     ++generation;++seq;clearTimeout(viewId);clearTimeout(pollId);
-    if(layer)layer.remove();layer=null;run=point=bins=points=null;drawn=[];hidden.clear();
+    if(layer)layer.remove();layer=null;run=point=heatCache=bins=points=null;drawn=[];hidden.clear();historyLoading=false;
     document.body.classList.remove('lm-open');
     for(const id of ['open','browse'])$(id).disabled=false;
   }
@@ -400,6 +421,7 @@ window.localModels = (() => {
     leave();fail(null);
     document.body.classList.add('lm-open');
     const gen=generation,v=viewer;
+    historyLoading=true;ui('History').replaceChildren(new Option('Loading saved runs…',''));
     layer=el('canvas',undefined,'lm-layer');layer.setAttribute('aria-hidden','true');v.container.append(layer);
     v.addHandler('open',()=>{if(gen===generation){controls();scheduleView();}});
     v.addHandler('animation',paint);v.addHandler('animation-finish',scheduleView);

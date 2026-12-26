@@ -148,6 +148,26 @@ class ImagesAndPacking(unittest.TestCase):
         return prepare(self.slide,self.mask,protocol or self.profile,self.folder,
                        'private-name',views,self.models)
 
+    def test_saved_mask_is_validated_and_encoded_once(self):
+        from pathadinai.tissue_mask import encode
+        from unittest.mock import patch
+        content=encode(self.mask.image)
+        self.mask.metadata['sha256']=sha256(content).hexdigest()
+        with patch('pathadinai.he_imaging.encode',wraps=encode) as writer:
+            manifest=self.run_plan()
+            writer.assert_called_once_with(self.mask.image)
+        self.assertEqual((self.folder/'tissue-mask.png').read_bytes(),content)
+        self.assertEqual(manifest['mask']['sha256'],self.mask.metadata['sha256'])
+        self.mask.image.putpixel((0,0),0)
+        with self.assertRaisesRegex(ValueError,'no longer matches'):
+            self.run_plan()
+
+    def test_preflight_sizing_uses_only_the_frozen_stage_schema(self):
+        from unittest.mock import patch
+        with patch('pathadinai.adapters.response_schema',side_effect=AssertionError):
+            manifest=self.run_plan()
+        self.assertTrue(all(b['request_bytes'] for v in manifest['views'].values() for b in v['batches']))
+
     def test_one_map_and_same_bytes_in_all_modes_no_source_info(self):
         m=self.run_plan()
         self.assertEqual(json.loads((self.folder/'manifest.json').read_text(encoding='utf-8')),m)

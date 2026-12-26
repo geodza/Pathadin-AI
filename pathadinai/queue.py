@@ -8,10 +8,10 @@ from pydantic import BaseModel,Field
 from typing import Literal
 from .fields import plan
 from .engine import now
+from .sources import EXTENSIONS, path_key, resolve_path, source_signature
 
-EXTENSIONS={'.svs','.mrxs','.ndpi','.isyntax','.scn','.vms','.vmu','.bif','.tif','.tiff','.svslide','.jpg','.jpeg','.png','.webp','.bmp'}
 def scan_folder(folder,recursive=False):
-    root=Path(folder.strip().strip('"')).resolve()
+    root=resolve_path(folder)
     if not root.is_dir():raise ValueError('Folder does not exist')
     found=[]
     for directory,dirs,files in os.walk(root,followlinks=False):
@@ -58,43 +58,70 @@ def install(app,engine,data,open_slide,OpenInput,get_slide,mask_store,FieldSetti
         if qid not in queues:raise HTTPException(404,'Unknown queue')
         return queues[qid]
     def active():return any(not t.done() for t in workers.values())
+    def reusable(q):
+        if q['status'] in {'running','preflight'}:
+            return True
+        for entry in q['entries']:
+            job=engine.jobs.get(entry.get('run_id'))
+            if not job or not job.get('manifest'):
+                continue
+            if job.get('cache_cleared'):
+                return False
+            frozen=job['manifest'].get('tissue_mask') or {}
+            try:
+                latest=mask_store.latest_revision(entry['slide_id'])
+            except (OSError,ValueError,KeyError):
+                return False
+            if latest!=frozen.get('revision'):
+                return False
+        return True
     def attempts(q):return sum(sum(m.get('request_attempts',0) for m in engine.jobs.get(e.get('run_id'),{}).get('models',[])) for e in q['entries'])
     app.state.folder_queue_active=active
     def state(q):
-        result=json.loads(json.dumps(q));result['attempts']=attempts(q)
+        result={**q,'entries':[dict(entry) for entry in q['entries']],'attempts':attempts(q)}
         for e in result['entries']:
             j=engine.jobs.get(e.get('run_id'))
             if j:
-                e['run_status']=j['status'];e['progress']=j.get('progress');e['reports_saved']=sum(sum(bool(c.get('read')) for c in m['calls'].values()) for m in j['models'])
+                e['run_status']=j['status'];e['progress']=j.get('progress');e['reports_saved']=sum(sum(bool(c.get('read')) for c in list(m['calls'].values())) for m in j['models'])
         return result
     async def preflight_entry(q,e):
         info=await asyncio.to_thread(open_slide,OpenInput(path=e['path']))
         sid=info['id']
-        if e.get('run_id') and sid!=e.get('slide_id'):raise ValueError('Source changed since preparation. Create a new queue for this slide.')
-        e['slide_id']=sid;slide=get_slide(sid)
-        try:mask=mask_store.load(sid)
+        if e.get('slide_id') and sid!=e['slide_id']:raise ValueError('Source changed since preflight. Create a new queue for this slide.')
+        e['slide_id']=sid;slide=await asyncio.to_thread(get_slide,sid)
+        try:mask=await asyncio.to_thread(mask_store.load,sid)
         except FileNotFoundError:mask=await asyncio.to_thread(mask_store.generate,sid,slide)
         if list(slide.dimensions)!=mask.metadata['slide_dimensions']:raise ValueError('Mask dimensions do not match slide')
+        saved_job=engine.jobs.get(e.get('run_id'))
+        if saved_job and saved_job.get('manifest'):
+            frozen=saved_job['manifest'].get('tissue_mask') or {}
+            if frozen.get('revision')!=mask.metadata['revision']:
+                raise ValueError('Tissue mask changed after preparation. Create a new queue for this mask.')
         e['mask_reviewed']=mask.metadata['reviewed'];e['mask_revision']=mask.metadata['revision']
         def thumbnail():
             from PIL import Image
             im=slide.overview(256).convert('RGB');alpha=mask.image.resize(im.size).point(lambda v:int(v*.3));im.paste(Image.new('RGB',im.size,(30,180,100)),(0,0),alpha);im.save(root/(q['id']+'.'+e['id']+'.png'))
         await asyncio.to_thread(thumbnail)
         if not mask.image.getbbox():raise ValueError('Empty tissue mask. Open this slide and correct its mask.')
-        p=await asyncio.to_thread(plan,slide,q['fields'],mask)
-        e['planned_calls']=p['planned_calls']*len(q['models']);e['fields']=len(p['fields'])
+        if saved_job and saved_job.get('manifest'):
+            p=None
+            e['planned_calls']=saved_job['estimated_calls_per_model']*len(q['models'])
+            e['fields']=len(saved_job['manifest']['tiles'])
+        else:
+            p=await asyncio.to_thread(plan,slide,q['fields'],mask)
+            e['planned_calls']=p['planned_calls']*len(q['models']);e['fields']=len(p['fields'])
         e['status']='needs_review' if q['mask_mode']=='review' and not mask.metadata['reviewed'] else 'ready'
         e.pop('error',None)
-        return slide,mask
+        return slide,mask,p
     async def worker(q,analyze):
-        q['status']='running' if analyze else 'preflight';q['pause']=False;save(q)
+        save(q)
         try:
             for e in q['entries']:
                 if q['pause']:break
                 if e['status'] in {'complete','failed','skipped'}:continue
                 q['current']=e['id'];save(q);entry_started=time.monotonic()
                 try:
-                    slide,mask=await preflight_entry(q,e);save(q)
+                    slide,mask,planned=await preflight_entry(q,e);save(q)
                     if e.pop('skip_requested',False):e['status']='skipped';continue
                     if not analyze or e['status']=='needs_review':continue
                     free=shutil.disk_usage(engine.root).free
@@ -108,7 +135,7 @@ def install(app,engine,data,open_slide,OpenInput,get_slide,mask_store,FieldSetti
                     if not j.get('manifest'):
                         engine.cancels.setdefault(jid,__import__('threading').Event()).clear()
                         e['status']='preparing';save(q)
-                        await asyncio.to_thread(engine.prepare,jid,slide,mask)
+                        await asyncio.to_thread(engine.prepare,jid,slide,mask,field_plan=planned)
                         if j['status']!='prepared':raise ValueError(j.get('error','Preparation cancelled'))
                     if e.pop('skip_requested',False):e['status']='skipped';continue
                     e['mask_revision']=j['manifest'].get('tissue_mask',{}).get('revision');e['mask_reviewed']=j['manifest'].get('tissue_mask',{}).get('reviewed',False)
@@ -146,21 +173,25 @@ def install(app,engine,data,open_slide,OpenInput,get_slide,mask_store,FieldSetti
     def create(body:Create):
         models=[m.model_dump() for m in body.models]
         if len({(m['provider'],m['model']) for m in models})!=len(models):raise HTTPException(400,'Duplicate model selection')
-        entries=[];seen=set()
+        entries=[];seen={}
         for e in body.entries:
-            path=str(Path(e.path.strip().strip('"')).resolve());key=path.casefold()
-            if key in seen:continue
-            seen.add(key);entries.append({'id':uuid.uuid4().hex,'path':path,'organ':e.organ.strip(),'status':'pending'})
+            try:path=str(resolve_path(e.path))
+            except (ValueError,OSError,RuntimeError) as exc:raise HTTPException(400,str(exc)) from exc
+            key=path_key(path)
+            if key in seen:
+                if seen[key]!=e.organ.strip():
+                    raise HTTPException(400,'The same slide was selected with different organ settings.')
+                continue
+            seen[key]=e.organ.strip()
+            entries.append({'id':uuid.uuid4().hex,'path':path,'organ':e.organ.strip(),'status':'pending'})
         sources=[]
         for e in entries:
             p=Path(e['path'])
-            try:
-                st=p.stat();signature=[st.st_size,st.st_mtime_ns]
-                if p.suffix.lower()=='.mrxs':signature.append(sorted((str(f.relative_to(p.with_suffix(''))),f.stat().st_size,f.stat().st_mtime_ns) for f in p.with_suffix('').rglob('*') if f.is_file()))
+            try:signature=source_signature(p)
             except OSError:signature=None
-            sources.append([e['path'].casefold(),e['organ'],signature])
+            sources.append([path_key(e['path']),e['organ'],signature])
         identity=digest({'additional_context':body.additional_context.strip(),'sources':sources,'fields':body.fields.model_dump(),'models':models,'menu':body.menu,'mask_mode':body.mask_mode})
-        existing=next((old for old in list(queues.values()) if old.get('identity')==identity),None)
+        existing=next((old for old in reversed(list(queues.values())) if old.get('identity')==identity and reusable(old)),None)
         if existing:return {**state(existing),'reused_queue':True}
         q={'additional_context':body.additional_context.strip(),'identity':identity,'id':uuid.uuid4().hex,'created_at':now(),'status':'ready','entries':entries,'fields':body.fields.model_dump(),'models':models,'menu':body.menu,'mask_mode':body.mask_mode,'concurrency':body.concurrency,'request_cap':body.request_cap,'current':None,'pause':False}
         queues[q['id']]=q;save(q);return state(q)
@@ -184,6 +215,8 @@ def install(app,engine,data,open_slide,OpenInput,get_slide,mask_store,FieldSetti
         if body.action in {'retry_failed','preflight'}:
             for e in q['entries']:
                 if e['status']=='failed':e['status']='pending'
+        q['status']='preflight' if body.action=='preflight' else 'running'
+        q['pause']=False
         task=asyncio.create_task(worker(q,body.action!='preflight'));workers[qid]=task
         return state(q)
     @app.get('/api/queues/{qid}/mask/{eid}.png')

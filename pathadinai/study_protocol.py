@@ -1,5 +1,4 @@
 """Versioned, zero-shot IHC field experiment. No local segmentation enters the prompt."""
-import math
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 

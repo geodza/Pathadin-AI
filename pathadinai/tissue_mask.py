@@ -4,10 +4,13 @@ import hashlib
 import io
 import json
 import math
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from PIL import Image, ImageChops, ImageFilter
+import numpy as np
+from PIL import Image, ImageChops
+from scipy.ndimage import maximum_filter
 from .slide import rgb
 
 MAX_EDGE = 4096
@@ -28,7 +31,7 @@ def detect(overview):
     nonwhite = low.point([255 if v < 248 else 0 for v in range(256)])
     candidate = ImageChops.lighter(dark,ImageChops.darker(color,nonwhite))
     # Three overview pixels of safety margin, before manual correction.
-    return candidate.filter(ImageFilter.MaxFilter(7))
+    return Image.fromarray(maximum_filter(np.asarray(candidate),size=7,mode='nearest'))
 
 class TissueMask:
     def __init__(self,image,metadata):
@@ -59,6 +62,7 @@ class TissueMask:
 class MaskStore:
     def __init__(self,root):
         self.root = Path(root)
+        self.lock = threading.RLock()
 
     def folder(self,sid):
         if len(sid)!=32 or any(c not in '0123456789abcdef' for c in sid): raise ValueError('Invalid slide ID')
@@ -83,22 +87,34 @@ class MaskStore:
         # Atomic latest pointer; earlier revisions are immutable.
         temp=folder/(revision+'.tmp')
         temp.write_text(json.dumps({'revision':revision}),encoding='utf-8')
-        temp.replace(folder/'latest.json')
+        with self.lock:
+            temp.replace(folder/'latest.json')
         return TissueMask(mask,metadata)
 
+    def latest_revision(self,sid):
+        path=self.folder(sid)/'latest.json'
+        return json.loads(path.read_text(encoding='utf-8'))['revision'] if path.exists() else None
+
     def generate(self,sid,slide):
-        return self.save(sid,detect(slide.overview(MAX_EDGE)),slide.dimensions)
+        revision=self.latest_revision(sid)
+        mask=detect(slide.overview(MAX_EDGE))
+        with self.lock:
+            if self.latest_revision(sid)!=revision:
+                raise MaskConflict('A newer mask was saved during detection. Reload the latest mask.')
+            return self.save(sid,mask,slide.dimensions)
 
     def load(self,sid,revision=None):
         folder=self.folder(sid)
         if revision is None: revision=json.loads((folder/'latest.json').read_text())['revision']
         if len(revision)!=32 or any(c not in '0123456789abcdef' for c in revision): raise ValueError('Invalid mask revision')
         metadata=json.loads((folder/(revision+'.json')).read_text(encoding='utf-8'))
+        if metadata.get('revision') != revision:
+            raise ValueError('Saved mask revision mismatch')
         data=(folder/(revision+'.png')).read_bytes()
         if hashlib.sha256(data).hexdigest()!=metadata['sha256']: raise ValueError('Saved mask hash mismatch')
         with Image.open(io.BytesIO(data)) as image:
             if list(image.size)!=metadata['mask_dimensions']: raise ValueError('Mask dimensions mismatch')
-            return TissueMask(image.copy(),metadata)
+            return TissueMask(image,metadata)
 
     def review(self,sid,revision,png_base64):
         previous=self.load(sid,revision)
@@ -109,5 +125,12 @@ class MaskStore:
             if image.format!='PNG' or image.mode!='RGBA' or list(image.size)!=previous.metadata['mask_dimensions']:
                 raise ValueError('Edited mask must be an RGBA PNG matching the generated mask dimensions')
             mask=image.getchannel('A').point([0]+[255]*255)
-        edited=previous.metadata['human_edited'] or mask.tobytes()!=previous.image.tobytes()
-        return self.save(sid,mask,previous.metadata['slide_dimensions'],True,revision,edited)
+        edited=previous.metadata['human_edited'] or ImageChops.difference(mask,previous.image).getbbox() is not None
+        with self.lock:
+            if self.latest_revision(sid) != revision:
+                raise MaskConflict('The mask changed elsewhere. Reload the latest mask before saving edits.')
+            return self.save(sid,mask,previous.metadata['slide_dimensions'],True,revision,edited)
+
+
+class MaskConflict(ValueError):
+    """A later mask was saved after the editor loaded its starting revision."""

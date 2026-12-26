@@ -2,11 +2,12 @@
 
 import hashlib
 
-import io
+import time
 
 import math
 
-import re
+import numpy as np
+from scipy import ndimage
 
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from PIL import Image, ImageDraw
 
 from .slide import rgb, png
 
-from .protocol import canonical, digest
+from .protocol import digest
 
 from .engine import synthesis_calls
 
@@ -23,71 +24,32 @@ from .engine import synthesis_calls
 
 
 def fragment_bounds(mask):
-
-    """8-connected run-length components at the reviewed mask's own resolution."""
-
-    image=mask.image
-
-    parents=[];boxes=[]
-
-    def root(i):
-
-        while parents[i]!=i:
-
-            parents[i]=parents[parents[i]];i=parents[i]
-
-        return i
-
-    previous=[]
-
-    raw=image.tobytes();width=image.width
-
-    for y in range(image.height):
-
-        runs=[];cursor=0
-
-        for match in re.finditer(b'\xff+',raw[y*width:(y+1)*width]):
-
-            a,b=match.span();i=len(parents);parents.append(i);boxes.append([a,y,b,y+1])
-
-            while cursor<len(previous) and previous[cursor][1]<a:cursor+=1
-
-            j=cursor
-
-            while j<len(previous) and previous[j][0]<=b:
-
-                old=root(previous[j][2]);current=root(i)
-
-                if old!=current:parents[old]=current
-
-                j+=1
-
-            runs.append((a,b,i))
-
-        previous=runs
-
-    merged={}
-
-    for i,box in enumerate(boxes):
-
-        key=root(i)
-
-        if key not in merged:merged[key]=box.copy()
-
-        else:
-
-            v=merged[key];v[:]=[min(v[0],box[0]),min(v[1],box[1]),max(v[2],box[2]),max(v[3],box[3])]
-
-    sx,sy=mask.width/image.width,mask.height/image.height
-
-    return sorted([[math.floor(a*sx),math.floor(b*sy),math.ceil(c*sx)-math.floor(a*sx),math.ceil(d*sy)-math.floor(b*sy)] for a,b,c,d in merged.values()],key=lambda b:(b[1],b[0]))
+    """Eight-connected components, sorted by their top-left level-zero origin."""
+    image = mask.image
+    labels,count = ndimage.label(np.asarray(image), structure=np.ones((3,3),dtype=bool))
+    if count > 50000:
+        raise ValueError('More than 50,000 tissue fragments. Refine the mask before planning.')
+    boxes = []
+    for rows,cols in ndimage.find_objects(labels,max_label=count):
+        x = cols.start*mask.width//image.width
+        y = rows.start*mask.height//image.height
+        right = (cols.stop*mask.width+image.width-1)//image.width
+        bottom = (rows.stop*mask.height+image.height-1)//image.height
+        boxes.append([x,y,right-x,bottom-y])
+    return sorted(boxes,key=lambda box:(box[1],box[0]))
 
 
-
+def _starts(origin, length, extent, overlap):
+    """Stop when the preceding field already reaches the edge."""
+    step = max(1,round(extent*(1-overlap)))
+    count = 1 + (max(0,length-extent)+step-1)//step
+    return range(origin,origin+count*step,step)
 
 
 def plan(slide,settings,mask=None):
-    primary = _single_plan(slide,settings,mask)
+    regions = fragment_bounds(mask) if mask else [[0,0,*slide.dimensions]]
+    if not regions:raise ValueError('The selected tissue mask is empty')
+    primary = _single_plan(slide,settings,mask,regions)
     magnification = settings.get('second_pass')
     if magnification is None: return primary
     if magnification not in (5,10): raise ValueError('Second pass must be 5x or 10x')
@@ -96,7 +58,7 @@ def plan(slide,settings,mask=None):
     if not math.isfinite(objective) or objective<=magnification:
         raise ValueError('Second pass magnification must be lower than the scanner objective.')
     secondary = _single_plan(slide,{**settings,'mode':'magnification','size':magnification,
-                                  'output_edge':1024,'detail':False,'second_pass':None},mask)
+                                  'output_edge':1024,'detail':False,'second_pass':None},mask,regions)
     for f in primary['fields']: f['pass']='primary'
     mapping={f['id']:f"a{i:07d}" for i,f in enumerate(secondary['fields'])}
     for f in secondary['fields']:
@@ -111,7 +73,7 @@ def plan(slide,settings,mask=None):
     return primary
 
 
-def _single_plan(slide,settings,mask=None):
+def _single_plan(slide,settings,mask,regions):
 
     mode=settings['mode'];value=settings['size'];edge=settings['output_edge']
 
@@ -133,11 +95,12 @@ def _single_plan(slide,settings,mask=None):
 
     if not 0<=overlap<=0.3: raise ValueError('Overlap must be between 0 and 30 percent')
 
-    regions=fragment_bounds(mask) if mask else [[0,0,*slide.dimensions]]
-
-    if not regions:raise ValueError('The selected tissue mask is empty')
-
+    if mode=='relative' and value>100:
+        raise ValueError('Percentage must be at most 100')
+    calibrated = not getattr(slide,'pixel_only',False) and all(slide.mpp)
     fields=[]
+    seen=set()
+
 
     for region_index,(x,y,w,h) in enumerate(regions):
 
@@ -147,15 +110,16 @@ def _single_plan(slide,settings,mask=None):
 
         else:fw,fh=max(1,round(w*value/100)),max(1,round(h*value/100))
 
-        for yy in range(y,y+h,max(1,round(fh*(1-overlap)))):
+        for yy in _starts(y,h,fh,overlap):
 
-            for xx in range(x,x+w,max(1,round(fw*(1-overlap)))):
+            for xx in _starts(x,w,fw,overlap):
 
                 right,bottom=slide.dimensions if mode!='relative' else (x+w,y+h)
 
                 rect=[xx,yy,min(fw,right-xx),min(fh,bottom-yy)]
 
-                if mask and not mask.intersects(rect):continue
+                if tuple(rect) in seen or (mask and not mask.intersects(rect)):continue
+                seen.add(tuple(rect))
 
                 if len(fields)>=50000:raise ValueError('More than 50,000 fields. Increase field size or refine the mask.')
 
@@ -165,11 +129,11 @@ def _single_plan(slide,settings,mask=None):
 
                 field={'id':f't{len(fields):07d}','rect':rect,'fragment':region_index+1,
 
-                       'content_pixels':[ow,oh], 'physical_size_um':None if getattr(slide,'pixel_only',False) else [rect[2]*slide.mpp[0],rect[3]*slide.mpp[1]],
+                       'content_pixels':[ow,oh], 'physical_size_um':None if not calibrated else [rect[2]*slide.mpp[0],rect[3]*slide.mpp[1]],
 
-                       'effective_mpp':None if getattr(slide,'pixel_only',False) else [rect[2]*slide.mpp[0]/ow,rect[3]*slide.mpp[1]/oh]}
+                       'effective_mpp':None if not calibrated else [rect[2]*slide.mpp[0]/ow,rect[3]*slide.mpp[1]/oh]}
 
-                if settings['detail']:
+                if settings['detail'] and (max(rect[2:])>512 or [ow,oh]!=rect[2:]):
 
                     dw,dh=min(512,rect[2]),min(512,rect[3])
 
@@ -272,13 +236,20 @@ def locator(slide,fields,overview=None):
 
 
 
-def prepare_fields(slide,folder,settings,mask,progress,cancelled):
-
-    p=plan(slide,settings,mask);folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
+def prepare_fields(slide,folder,settings,mask,progress,cancelled,*,planned=None):
+    # Only the in-memory plan just built on the server is reusable. The browser
+    # supplies a fingerprint, never field geometry or paths.
+    p=planned if planned is not None else plan(slide,settings,mask)
+    if planned is not None and (p['settings']!=settings or p['slide']!=slide.info()
+            or p['mask_revision']!=(mask.metadata['revision'] if mask else None)
+            or p['plan_hash']!=digest({k:v for k,v in p.items() if k!='plan_hash'})):
+        raise ValueError('The preview plan no longer matches the slide or mask. Preview again.')
+    folder=Path(folder);folder.mkdir(parents=True,exist_ok=True)
 
     overview=png(slide.overview(1024));(folder/'overview.png').write_bytes(overview)
 
-    fields=p['fields'];aux=[]
+    fields=[dict(field) for field in p['fields']];aux=[]
+    last_update=time.monotonic()
 
     for i,f in enumerate(fields):
 
@@ -292,17 +263,11 @@ def prepare_fields(slide,folder,settings,mask,progress,cancelled):
 
             else:aux.append({'id':tid,'parent_tile_id':f['id'],'rect':f['detail_rect'],'sha256':hashlib.sha256(data).hexdigest(),'kind':'native_center_detail'})
 
-        progress(i+1,len(fields))
+        if i+1 == len(fields) or time.monotonic()-last_update >= .5:
+            progress(i+1,len(fields))
+            last_update=time.monotonic()
+    # repack draws the locator for each final batch using the saved overview.
 
-    locators=[];byid={f['id']:f for f in fields}
-
-    for i,ids in enumerate(p['batches']):
-
-        if cancelled():raise InterruptedError('Preparation cancelled')
-
-        tid=f'locator-{i:06d}';data=locator(slide,[byid[t] for t in ids]);(folder/(tid+'.png')).write_bytes(data)
-
-        locators.append({'id':tid,'sha256':hashlib.sha256(data).hexdigest()})
 
     manifest={'protocol':'wsi-fields-v2','slide':slide.info(),'target_mpp':'native','analysis_mpp':slide.info()['mpp'],
 
@@ -310,7 +275,7 @@ def prepare_fields(slide,folder,settings,mask,progress,cancelled):
 
               'overview':{'id':'overview','sha256':hashlib.sha256(overview).hexdigest()},
 
-              'tiles':fields,'auxiliary_images':aux,'batch_locators':locators,'batches':p['batches'],'rejected_rects':[],
+              'tiles':fields,'auxiliary_images':aux,'batches':p['batches'],'rejected_rects':[],
 
               'tissue_mask':mask.snapshot(folder) if mask else None,
 
@@ -322,7 +287,6 @@ def prepare_fields(slide,folder,settings,mask,progress,cancelled):
 
     if p.get('passes'):manifest['passes']=p['passes']
 
-    manifest['fingerprint']=digest(manifest);(folder/'manifest.json').write_text(canonical(manifest),encoding='utf-8')
 
     from .packing import repack
 
@@ -336,13 +300,15 @@ def central_batch(planned,mask=None,pass_id=None):
 
     """Preview a field centered on actual tissue in the largest fragment bbox."""
 
-    regions=planned['regions'];fragment=max(range(len(regions)),key=lambda i:regions[i][2]*regions[i][3])+1
+    regions=planned['regions']
+    used={f['fragment'] for f in planned['fields'] if pass_id is None or f.get('pass','primary')==pass_id}
+    if not used:raise ValueError('Requested preview pass is unavailable')
+    fragment=max(sorted(used),key=lambda i:regions[i-1][2]*regions[i-1][3])
 
     x,y,w,h=regions[fragment-1];cx,cy=x+w/2,y+h/2
 
     candidates=[f for f in planned['fields'] if f['fragment']==fragment and (pass_id is None or f.get('pass','primary')==pass_id)]
 
-    if not candidates:raise ValueError('Requested preview pass is unavailable')
 
     def score(f):
 

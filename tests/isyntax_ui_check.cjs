@@ -46,7 +46,7 @@ const controls=Object.fromEntries(['path','mppx','mppy','open','browse','message
 }]));
 const active={...info,mpp_source:'manual override'};
 const priorJob={id:'preserve'};
-Object.assign(context,{$:id=>controls[id],slide:active,job:priorJob,regionDraft:[],maskDirty:false,regionDirty:false,
+Object.assign(context,{slideRequest:0,$:id=>controls[id],slide:active,job:priorJob,regionDraft:[],maskDirty:false,regionDirty:false,
   notice(){},api:async(url,body)=>{
     if(url==='/api/browse')return {path:'next.ISYNTAX'};
     assert.equal(url,'/api/slides');assert.equal(body.path,'next.ISYNTAX');
@@ -54,7 +54,7 @@ Object.assign(context,{$:id=>controls[id],slide:active,job:priorJob,regionDraft:
   }});
 vm.runInContext([
   app.slice(app.indexOf('const slidePaths='),app.indexOf('function showISyntaxStatus(')),
-  app.slice(app.indexOf('async function openSlideFile('),app.indexOf("action('browse',")),
+  app.slice(app.indexOf('function requireCleanSlide('),app.indexOf("action('browse',")),
   "slidePaths.set(slide,'old.svs');restoreSlideInputs(slide);"
 ].join('\n'),context);
 assert.deepEqual([...context.manualSpacing('old.svs')],[.25,.5]);

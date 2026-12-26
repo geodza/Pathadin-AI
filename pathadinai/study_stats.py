@@ -1,5 +1,6 @@
 """Descriptive field accuracy with patient-cluster bootstrap; no clinical claims."""
 import itertools
+from collections import defaultdict
 import numpy as np
 from .study import active
 
@@ -7,10 +8,19 @@ def cluster_ci(values,patients,seed=2026,n=1000):
     groups=sorted(set(patients))
     if len(groups)<2:return None
     values=np.asarray(values,dtype=float)
-    sums=np.array([sum(values[i] for i,p in enumerate(patients) if p==g) for g in groups])
-    counts=np.array([patients.count(g) for g in groups])
-    rng=np.random.default_rng(seed);draw=rng.integers(0,len(groups),size=(n,len(groups)))
-    means=sums[draw].sum(axis=1)/counts[draw].sum(axis=1)
+    positions={patient:i for i,patient in enumerate(groups)}
+    ids=np.fromiter((positions[p] for p in patients),dtype=np.intp,count=len(patients))
+    sums=np.bincount(ids,weights=values)
+    counts=np.bincount(ids)
+    # Keep the original patient order, RNG sequence and full replicate sums,
+    # while bounding each index matrix to roughly one million elements.
+    rng=np.random.default_rng(seed)
+    means=np.empty(n)
+    batch=max(1,1_000_000//len(groups))
+    for pos in range(0,n,batch):
+        size=min(batch,n-pos)
+        draw=rng.integers(0,len(groups),size=(size,len(groups)))
+        means[pos:pos+size]=sums[draw].sum(axis=1)/counts[draw].sum(axis=1)
     return [float(v) for v in np.quantile(means,[.025,.975])]
 
 def evaluate(s):
@@ -31,8 +41,16 @@ def evaluate(s):
                          reference_category=ref.get('her2_category'),predicted_category=p.get('her2_category'),
                          latency_s=c.get('latency_s'),attempts=c['attempts'],resolved_model=c.get('resolved_model'),
                          input_tokens=inp,output_tokens=out,estimated_cost_usd=cost,error=c.get('error','')))
-    for (model,marker,rep) in sorted({(r['model'],r['marker'],r['repeat']) for r in rows}):
-        group=[r for r in rows if (r['model'],r['marker'],r['repeat'])==(model,marker,rep)]
+    by_repeat=defaultdict(list)
+    by_field=defaultdict(list)
+    paired_fields=defaultdict(dict)
+    for r in rows:
+        by_repeat[r['model'],r['marker'],r['repeat']].append(r)
+        if r['request_status']=='complete' and r['prediction_status']=='assessed':
+            by_field[r['model'],r['field_id']].append(r)
+            if r['repeat']==1 and r['reference_status']=='assessed':
+                paired_fields[r['model'],r['marker']][r['field_id']]=r
+    for (model,marker,rep),group in sorted(by_repeat.items()):
         valid=[r for r in group if r['request_status']=='complete' and r['prediction_status']=='assessed' and r['reference_status']=='assessed']
         out=dict(model=model,marker=marker,repeat=rep,planned=len(group),valid_pairs=len(valid),
                  patients=len({r['patient_id'] for r in valid}),
@@ -66,7 +84,7 @@ def evaluate(s):
     paired=[]
     for marker in sorted({r['marker'] for r in rows}):
         for a,b in itertools.combinations(sorted({r['model'] for r in rows}),2):
-            lookup={model:{r['field_id']:r for r in rows if r['model']==model and r['marker']==marker and r['repeat']==1 and r['request_status']=='complete' and r['prediction_status']=='assessed' and r['reference_status']=='assessed'} for model in (a,b)}
+            lookup={model:paired_fields[model,marker] for model in (a,b)}
             ids=sorted(lookup[a].keys() & lookup[b].keys());diff=[]
             for fid in ids:
                 ra,rb=lookup[a][fid],lookup[b][fid]
@@ -80,7 +98,7 @@ def evaluate(s):
         for model,marker in sorted({(r['model'],r['marker']) for r in rows}):
             complete=[];expected=[f for f in fields.values() if f['marker']==marker]
             for f in expected:
-                rr=[r for r in rows if r['model']==model and r['field_id']==f['id'] and r['request_status']=='complete' and r['prediction_status']=='assessed']
+                rr=by_field[model,f['id']]
                 if len(rr)==replicates:complete.append(rr)
             values=[int(len({r['predicted_category'] for r in rr})==1) if marker=='HER2' else max(r['predicted_percent'] for r in rr)-min(r['predicted_percent'] for r in rr) for rr in complete]
             repeatability.append(dict(model=model,marker=marker,planned_fields=len(expected),complete_fields=len(values),

@@ -140,17 +140,18 @@ class Library:
             spec['sha256'] = {}
             for name in names:
                 path = stage/name
+                checksum = hashlib.sha256()
                 with path.open('wb') as out:
                     while chunk := streams[name].read(1024**2):
                         if out.tell()+len(chunk) > LIMIT:
                             raise ValueError('The maximum size per ONNX file is 1 GiB.')
+                        checksum.update(chunk)
                         out.write(chunk)
                 if not path.stat().st_size:
                     raise ValueError('Empty model file.')
-                spec['sha256'][name] = sha(path)
+                spec['sha256'][name] = checksum.hexdigest()
                 if spec['format']=='softctm' and spec['sha256'][name]!=SOFT_SHA[name]:
                     raise ValueError('Expected the original '+name+' from the supported SoftCTM 20× release.')
-                validate_file(path)
             spec['id'] = identity(spec)
             dest = self.base/spec['id']
             if dest.exists():
@@ -158,6 +159,10 @@ class Library:
                     return self.resolve(spec['id'])[1]
                 except ValueError:
                     pass  # Revalidate the replacement before moving the damaged entry aside.
+            # A byte-identical installed entry was already validated above by
+            # comparing its full recipe and verifying every installed hash.
+            for name in names:
+                validate_file(stage/name)
             # Reject an incompatible shape or decoder before saving a broken entry.
             runtime = LocalRuntime(stage, spec, 'cpu')
             runtime.predict(Image.new('RGB',(spec['edge'],)*2,'white'))

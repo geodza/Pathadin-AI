@@ -13,6 +13,7 @@ import threading
 from PIL import Image
 
 from .isyntax_worker import MAX_CHUNK
+from .sources import primary_signature as signature
 
 FORMAT = 'Philips iSyntax'
 FRAME = 'isyntax_uncropped_level_zero'
@@ -31,11 +32,6 @@ def reader_status():
         return dict(available=True, version=version('pyisyntax'), error=None)
     except (ImportError, OSError, RuntimeError, AttributeError):
         return dict(available=False, version=None, error=INSTALL)
-
-
-def signature(path):
-    stat = path.stat()
-    return [stat.st_size, stat.st_mtime_ns]
 
 
 class LocalDecoder:

@@ -148,6 +148,36 @@ class ProtocolIntegrationTests(unittest.TestCase):
         self.assertEqual('complete',self.q.step(sid))
         self.assertEqual(2,len(self.traces(self.ids[0])))
 
+    def test_interrupted_read_still_charged_when_source_changes(self):
+        sid=self.prepare(readings=2,max_calls=1)
+        run=self.store.folder(sid)/'runs'/self.ids[0]
+        self.assertEqual(self.q.step(sid,pause=(run/'attempts.jsonl').exists),'paused')
+        # Also cover a crash after a receipt but before the progress file was saved.
+        state=self.store.state(sid)
+        state['results'].clear()
+        state['calls']=0
+        self.store.commit(sid,state)
+        self.image.write_bytes(self.image.read_bytes()+b'changed')
+        self.assertEqual(self.q.step(sid),'technical_failure')
+        self.assertEqual(self.store.state(sid)['calls'],1)
+        self.now+=timedelta(days=1)
+        self.assertEqual(self.q.step(sid),'budget exhausted')
+        self.assertFalse((run.parent/self.ids[1]/'attempts.jsonl').exists())
+
+    def test_failed_preflight_removes_only_the_unpublished_revision(self):
+        sid=self.prepare()
+        root=self.store.folder(sid)/'images'
+        original={p.name for p in root.iterdir()}
+        def partial(slide,mask,protocol,folder,*args):
+            folder.mkdir()
+            (folder/'partial.png').write_bytes(b'partial')
+            raise ValueError('image too large')
+        with patch('pathadinai.he_imaging.prepare',side_effect=partial):
+            with self.assertRaisesRegex(ValueError,'image too large'):
+                self.q.prepare_one(sid,CASE,force=True)
+        self.assertEqual({p.name for p in root.iterdir()},original)
+        self.assertIn(self.q.manifest(sid,CASE)[0].name,original)
+
     def test_manual_authorization_and_preflight(self):
         sid=self.create(synthetic=False)
         with self.assertRaises(ValueError):self.store.freeze_plan(sid)

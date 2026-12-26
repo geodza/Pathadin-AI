@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 
 from .protocol import canonical, digest, same_reader, slide_provenance
 from .regions import validate_polygon
+from .sources import source_digest as _signature
 from .tissue_mask import MaskStore
 
 
@@ -69,18 +70,6 @@ class Review(BaseModel):
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
-
-
-def _signature(slide):
-    if not slide.path:
-        return None
-    source = Path(slide.path)
-    stamp = [source.stat().st_size, source.stat().st_mtime_ns]
-    if source.suffix.lower() == '.mrxs':
-        folder = source.with_suffix('')
-        stamp.append(sorted([str(p.relative_to(folder)), p.stat().st_size, p.stat().st_mtime_ns]
-                            for p in folder.rglob('*') if p.is_file()))
-    return digest(stamp)
 
 
 def _inside(x, y, polygon):
@@ -145,7 +134,10 @@ def _plan(data, body, slide, manifest):
             raise ValueError('The tissue mask changed. Reload the slide before starting.')
         if (width, height) != (mask.width, mask.height):
             raise ValueError('The reviewed mask does not match the size of this slide.')
-        l, t, r, b = mask.image.getbbox()
+        bounds = mask.image.getbbox()
+        if not bounds:
+            raise ValueError('The reviewed tissue mask is empty. Review and save it again.')
+        l, t, r, b = bounds
         sx, sy = width/mask.image.width, height/mask.image.height
         x, y = math.floor(l*sx), math.floor(t*sy)
         area = [x, y, math.ceil(r*sx)-x, math.ceil(b*sy)-y]
@@ -194,7 +186,7 @@ def _tiles(plan, mask):
             n += 1
 
 
-def _infer(slide, model, job, plan, mask, tile):
+def _infer(slide, model, job, plan, mask, tile, cache=None):
     """Read one square at the model resolution, retaining only owned detections."""
     i, cx, cy, cw, ch = tile
     fw, fh = plan['field']
@@ -202,8 +194,19 @@ def _infer(slide, model, job, plan, mask, tile):
     left = max(0, min(sw-fw, cx - (fw-cw)//2))
     top = max(0, min(sh-fh, cy - (fh-ch)//2))
     rw, rh = min(fw, sw), min(fh, sh)
-    image, (valid_w, valid_h), _ = slide.tile((left, top, rw, rh), job['mpp'], job['edge'])
-    preds = model.predict(image)
+    window = (left, top, rw, rh)
+    # Clipping the input at the slide edge can map two consecutive cores to
+    # exactly the same window. Reuse only that prediction, still filtering
+    # centres separately for each core. The cache belongs to one worker.
+    if cache is not None and window in cache:
+        valid_w, valid_h, preds = cache[window]
+    else:
+        if cache is not None:
+            cache.clear()
+        image, (valid_w, valid_h), _ = slide.tile(window, job['mpp'], job['edge'])
+        preds = model.predict(image)
+        if cache is not None:
+            cache[window] = (valid_w, valid_h, preds)
     if not preds:
         return []
     sx, sy = rw/valid_w, rh/valid_h
@@ -306,10 +309,17 @@ def _edit(conn, body):
             job['counts'][row['label']] -= 1
         if not body.excluded:
             job['counts'][body.label] += 1
-        first, last = conn.execute('SELECT first_id,last_id FROM tiles WHERE i=?', (row['tile'],)).fetchone()
-        hist = _histogram(conn.execute('SELECT score,label,excluded FROM detections WHERE id BETWEEN ? AND ?',
-                                       (first, last)))
-        conn.execute('UPDATE tiles SET histogram=? WHERE i=?', (canonical(hist), row['tile']))
+        # A review changes one bin's class or exclusion flag, never its score.
+        # Avoid rereading every detection in a dense tile on every click.
+        old, new = (row['label'],row['excluded']), (body.label,int(body.excluded))
+        if old != new:
+            stored = conn.execute('SELECT histogram FROM tiles WHERE i=?', (row['tile'],)).fetchone()[0]
+            bins = {(p,l,e):n for p,l,e,n in json.loads(stored)}
+            pct = bisect_right(SCORE_BOUNDARIES, row['score'])-1
+            bins[pct,*old] -= 1
+            bins[pct,*new] = bins.get((pct,*new),0)+1
+            hist = [[*key,count] for key,count in bins.items() if count]
+            conn.execute('UPDATE tiles SET histogram=? WHERE i=?', (canonical(hist), row['tile']))
         _save(conn, job)
         return job
 
@@ -473,6 +483,17 @@ class _Runs:
                     _save(conn, job)
             return job
 
+    def summaries(self):
+        # Ignore interrupted imports and damaged databases in both history
+        # lists. Keep the underlying files in place for recovery.
+        for path in self.root.glob('*.sqlite'):
+            try:
+                job = self.status(path.stem)
+                if all(k in job for k in ('id','slide_id','created_at','model_name','scope')):
+                    yield job
+            except (HTTPException, sqlite3.DatabaseError, ValueError, KeyError, TypeError):
+                continue
+
     def _available(self):
         if self.active:
             raise HTTPException(409, 'Another local model is running. Pause it or wait for completion.')
@@ -573,6 +594,7 @@ class _Runs:
                 conn.execute('PRAGMA synchronous=NORMAL')
                 plan = _read(conn, 'plan')
                 runtime = _make_model(folder, manifest, _read(conn)['device'])
+                prediction_cache = {}
                 while True:
                     job = _read(conn)
                     if job['status'] == 'pausing':
@@ -586,7 +608,7 @@ class _Runs:
                         return
                     i = job['done']
                     tile = conn.execute('SELECT i,x,y,w,h FROM tiles WHERE i=?', (i,)).fetchone()
-                    rows = _infer(slide, runtime, job, plan, mask, tile)
+                    rows = _infer(slide, runtime, job, plan, mask, tile, prediction_cache)
                     if _commit_tile(conn, i, rows)['status'] == 'complete':
                         return
         except Exception as exc:
@@ -617,11 +639,7 @@ def register_local_jobs(app, data: Path, get_slide, resolve_model):
 
     @app.get(prefix)
     def history(slide_id: str):
-        result = []
-        for path in runs.root.glob('*.sqlite'):
-            job = runs.status(path.stem)
-            if job['slide_id'] == slide_id:
-                result.append(job)
+        result = [job for job in runs.summaries() if job['slide_id'] == slide_id]
         return {'jobs': sorted(result, key=lambda j: j['created_at'], reverse=True)}
 
     @app.get(prefix+'/{jid}')
@@ -636,15 +654,11 @@ def register_local_jobs(app, data: Path, get_slide, resolve_model):
             return {'runs': []}
         registry = json.loads(registry_path.read_text(encoding='utf-8'))
         items = []
-        for path in runs.root.glob('*.sqlite'):
-            try:
-                job = runs.status(path.stem)
-                slide = registry.get(job['slide_id'])
-                if slide:
-                    items.append(dict(id=job['id'], name=slide['name'], model=job['model_name'],
-                                      scope=job['scope'], status=job['status'], created_at=job['created_at']))
-            except (HTTPException, sqlite3.DatabaseError, ValueError, KeyError):
-                continue
+        for job in runs.summaries():
+            slide = registry.get(job['slide_id'])
+            if slide and slide.get('name'):
+                items.append(dict(id=job['id'], name=slide['name'], model=job['model_name'],
+                                  scope=job['scope'], status=job['status'], created_at=job['created_at']))
         return {'runs':sorted(items, key=lambda x:x['created_at'], reverse=True)}
 
     @app.get(prefix+'/{jid}/slide')

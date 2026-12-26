@@ -187,5 +187,20 @@ vm.createContext(context);vm.runInContext(code,context);
   vm.runInContext("ihcDrafts=[];slide.id='another-slide'",context);await assert.rejects(nodes.get('ihcfly').handler,/matching IHC slide/);
   vm.runInContext("ihcRun.needs_recount=false;ihcRun.needs_full_area_preview=true;ihcRun.full_area_note='Archived limited sample. Create a new preview.';ihcControls()",context);
   assert.equal(nodes.get('ihcstart').disabled,true);assert.match(nodes.get('ihcstale').textContent,/Archived limited sample/);
+  // A slow image response from another run must never repaint the active field.
+  let releaseLayer;
+  context.Image=function(){releaseLayer=()=>this.onload();};
+  const pendingLayer=nodes.get('ihclayer').onchange();
+  vm.runInContext("clearIhcField();ihcRun.id='next-run';ihcOverlay={id:'new'}",context);
+  releaseLayer();await pendingLayer;
+  assert.equal(vm.runInContext('ihcOverlay.id',context),'new');
+  assert.equal(vm.runInContext('ihcCell',context),null);
+  assert.equal(nodes.get('ihccanvaswrap').hidden,true);
+  // Overlapping inspection and correction used to replace one another's selection.
+  let unlock;
+  context.hold=new Promise(resolve=>unlock=resolve);
+  const pendingWrite=vm.runInContext('withIhcAction(()=>hold)',context);
+  await assert.rejects(vm.runInContext('withIhcAction(async()=>{})',context),/Wait for/);
+  unlock();await pendingWrite;assert.equal(vm.runInContext('ihcBusy',context),false);
   console.log('IHC UI contracts passed: controls, markers, independent tabs, negative counts, archived runs, persistent slide review, analyzed-area cards, Locate and unsaved-mask guards.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

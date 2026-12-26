@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id),token=document.querySelector('meta[name=pathadinai-token]').content;
-let study=null,timer=null,previewURL=null,previewSeq=0,busy=false;
+let study=null,timer=null,previewURL=null,previewSeq=0,studySeq=0,regionsSeq=0,busy=false;
 const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
 function message(text,error=false){$('message').textContent=text;$('message').classList.toggle('error',error);}
 async function api(path,body,blob=false){const r=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json','x-pathadinai-token':token},body:body===undefined?undefined:JSON.stringify(body)});if(!r.ok){let e;try{e=await r.json();}catch{e={detail:r.statusText};}throw Error(typeof e.detail==='string'?e.detail:JSON.stringify(e.detail));}return blob?r.blob():r.json();}
@@ -8,7 +8,23 @@ async function action(fn,label){if(busy)return;busy=true;const text=label||'Work
 function bind(id,fn,label){$(id).onclick=()=>action(fn,label);}
 async function download(path,name){const blob=await api(path,undefined,true),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}
 async function loadList(){const rows=await api('/api/studies');$('studies').replaceChildren(new Option('Select a study…',''),...rows.map(s=>new Option(`${s.name} · ${s.role} · ${s.fields} fields`,s.id)));if(study)$('studies').value=study.id;}
-async function loadStudy(id){const previous=study?.id;study=await api('/api/studies/'+id);if(previous!==id)$('attempts').value=Math.max(1,Math.ceil(study.calls.filter(c=>c.status==='pending').length*1.2));render();clearTimeout(timer);if(study.run_status==='running')timer=setTimeout(()=>loadStudy(id).catch(e=>message(e.message,true)),2000);}
+function clearPreview(){
+ ++previewSeq;
+ if(previewURL)URL.revokeObjectURL(previewURL);
+ previewURL=null;$('field-preview').removeAttribute('src');$('field-preview').dataset.fid='';
+ $('field-status').textContent=$('field-info').textContent='';$('exclude').disabled=true;
+}
+async function loadStudy(id){
+ clearTimeout(timer);
+ const seq=++studySeq,next=await api('/api/studies/'+id);
+ if(seq!==studySeq)return;
+ if(study?.id!==id){
+   clearPreview();$('comparison').replaceChildren();$('eligible-confirmed').checked=false;
+   $('attempts').value=Math.max(1,Math.ceil(next.calls.filter(c=>c.status==='pending').length*1.2));
+ }
+ study=next;render();
+ if(study.run_status==='running')timer=setTimeout(()=>loadStudy(id).catch(e=>message(e.message,true)),2000);
+}
 async function refresh(){await loadList();if(study)await loadStudy(study.id);}
 function path(suffix=''){if(!study)throw Error('Create or select a study first');return '/api/studies/'+study.id+suffix;}
 function settings(){return {name:$('name').value,dataset_role:$('dataset-role').value,seed:Number($('seed').value),units:$('units').value,width:Number($('width').value),height:Number($('height').value),output_edge:Number($('edge').value),patient_marker_cap:Number($('quota').value),eligibility:$('eligibility').value,exclusions:$('exclusions').value,primary_endpoint:$('endpoint').value,instructions:$('instructions').value,ethics_note:$('ethics').value,her2_zero_plus:$('zero-plus').checked};}
@@ -16,8 +32,17 @@ function modelRow(value={provider:'openai',model:''}){const row=el('div');row.cl
 function choices(){return [...$('models').children].map(r=>{const [p,n,i,o]=r.querySelectorAll('select,input');return {provider:p.value,model:n.value.trim(),input_price:i.value===''?null:Number(i.value),output_price:o.value===''?null:Number(o.value)};});}
 function plan(){const n=study?.fields.filter(f=>!f.excluded).length||0;$('plan-count').textContent=`${n} fields × ${$('models').children.length} models × ${$('repeats').value} repeats = ${n*$('models').children.length*Number($('repeats').value)} planned responses, plus transport retries. Prices are optional user-supplied estimates.`;}
 async function slides(){const c=await api('/api/config'),old=$('slides').value;$('slides').replaceChildren(new Option('Select an opened slide…',''),...c.slides.map(s=>new Option(s.name,s.id)));$('slides').value=old;await regions();}
-async function regions(){const id=$('slides').value;$('regions').replaceChildren();if(!id)return;const r=await api('/api/slides/'+id+'/regions');for(const region of r.regions.filter(r=>['tumour','tissue','hotspot'].includes(r.kind))){const l=el('label'),c=el('input');c.type='checkbox';c.value=region.id;l.append(c,document.createTextNode(' '+region.name));$('regions').append(l);}if(!$('regions').children.length)$('regions').textContent='No eligible saved polygons. Draw and save regions in the IHC workspace, then refresh.';}
-async function preview(){const seq=++previewSeq,f=study?.fields.find(f=>f.id===$('fields').value);if(!f){$('field-preview').removeAttribute('src');return;}const blob=await api(path('/fields/'+f.id+'.png'),undefined,true);if(seq!==previewSeq)return;if(previewURL)URL.revokeObjectURL(previewURL);previewURL=URL.createObjectURL(blob);$('field-preview').src=previewURL;$('field-info').textContent=`${f.pixels.join(' × ')} px · ${f.physical_um?f.physical_um.map(v=>v.toFixed(1)).join(' × ')+' µm':'Uncalibrated pixels'} · ${f.marker}`;$('field-status').textContent=f.excluded?'Excluded: '+f.exclusion_reason:'Retained';$('exclude').disabled=study.frozen||f.excluded;}
+async function regions(){const id=$('slides').value,seq=++regionsSeq;$('regions').replaceChildren();$('eligible-confirmed').checked=false;
+ if(!id)return;const r=await api('/api/slides/'+id+'/regions');
+ if(seq!==regionsSeq||id!==$('slides').value)return;
+ for(const region of r.regions.filter(r=>['tumour','tissue','hotspot'].includes(r.kind))){const l=el('label'),c=el('input');c.type='checkbox';c.value=region.id;l.append(c,document.createTextNode(' '+region.name));$('regions').append(l);}if(!$('regions').children.length)$('regions').textContent='No eligible saved polygons. Draw and save regions in the IHC workspace, then refresh.';}
+async function preview(){
+ clearPreview();const seq=previewSeq,f=study?.fields.find(f=>f.id===$('fields').value);
+ if(!f)return;
+ $('field-preview').dataset.fid=f.id;
+ const blob=await api(path('/fields/'+f.id+'.png'),undefined,true);
+ if(seq!==previewSeq||$('fields').value!==f.id)return;
+ previewURL=URL.createObjectURL(blob);$('field-preview').src=previewURL;$('field-info').textContent=`${f.pixels.join(' × ')} px · ${f.physical_um?f.physical_um.map(v=>v.toFixed(1)).join(' × ')+' µm':'Uncalibrated pixels'} · ${f.marker}`;$('field-status').textContent=f.excluded?'Excluded: '+f.exclusion_reason:'Retained';$('exclude').disabled=study.frozen||f.excluded;}
 function render(){const s=study;$('study-body').hidden=!s;$('progress').hidden=!s;if(!s)return;$('create-panel').open=false;const done=s.calls.filter(c=>!['pending','running'].includes(c.status)).length;$('progress-title').textContent=`${s.settings.name} · ${s.settings.dataset_role} · ${s.frozen?'Frozen dataset':'Dataset draft'}`;$('progress-bar').max=Math.max(1,s.calls.length);$('progress-bar').value=done;$('progress-note').textContent=`${s.fields.filter(f=>!f.excluded).length} retained fields · ${done}/${s.calls.length} responses saved · ${s.run_status} · Reference ${s.reference_locked?'locked':'pending'}`;
   $('saved-settings').replaceChildren(el('p',`${s.settings.width} × ${s.settings.height} ${s.settings.units} · ${s.settings.output_edge||'Native'} output edge · Seed ${s.settings.seed} · Maximum ${s.settings.patient_marker_cap} fields / patient / marker`),el('p','Eligibility: '+s.settings.eligibility),el('p','Exclusions: '+s.settings.exclusions),el('p','Primary endpoints: '+s.settings.primary_endpoint),el('p','Assessment instructions: '+(s.settings.instructions||'None')));
   const errors={};for(const c of s.calls)if(c.error_kind)errors[c.error_kind]=(errors[c.error_kind]||0)+1;$('run-errors').textContent=Object.entries(errors).map(([k,n])=>`${n} ${k.replaceAll('_',' ')}`).join(' · ');
@@ -31,11 +56,15 @@ function render(){const s=study;$('study-body').hidden=!s;$('progress').hidden=!
   $('reference-state').textContent=s.reference_locked?'Reference locked. Model comparisons are now available.':s.references_complete?'Independent readings complete. Resolve disagreements with an adjudicator, then lock the reference.':'Waiting for at least two complete independent readings.';
   plan();if($('field-preview').dataset.fid!==$('fields').value){$('field-preview').dataset.fid=$('fields').value;preview().catch(e=>message(e.message,true));}}
 bind('create',async()=>{study=await api('/api/studies',settings());await refresh();await slides();message('Study created. Add eligible fields.');});
-bind('new-study',async()=>{study=null;clearTimeout(timer);$('study-body').hidden=true;$('progress').hidden=true;$('create-panel').open=true;$('studies').value='';message('Define a new study. Existing studies stay saved.');});
-bind('refresh',async()=>{await refresh();message('Study refreshed.');});$('studies').onchange=()=>{if($('studies').value)action(async()=>{await loadStudy($('studies').value);await slides();message('Study loaded.');});};
-bind('refresh-slides',slides);$('slides').onchange=()=>action(regions);$('fields').onchange=()=>action(preview);$('repeats').onchange=plan;
+bind('new-study',async()=>{++studySeq;study=null;clearTimeout(timer);clearPreview();$('comparison').replaceChildren();$('eligible-confirmed').checked=false;$('study-body').hidden=true;$('progress').hidden=true;$('create-panel').open=true;$('studies').value='';message('Define a new study. Existing studies stay saved.');});
+bind('refresh',async()=>{await refresh();message('Study refreshed.');});$('studies').onchange=()=>{
+ if(busy||!$('studies').value){$('studies').value=study?.id||'';return;}
+ action(async()=>{try{await loadStudy($('studies').value);await slides();message('Study loaded.');}
+ finally{$('studies').value=study?.id||'';}});
+};
+bind('refresh-slides',slides);$('slides').onchange=()=>regions().catch(e=>message(e.message,true));$('fields').onchange=()=>preview().catch(e=>message(e.message,true));$('repeats').onchange=plan;
 bind('sample',async()=>{study=await api(path('/sample'),{slide_id:$('slides').value,patient_id:$('patient').value,case_id:$('case').value,marker:$('marker').value,organ:$('organ').value,stratum:$('stratum').value,count:Number($('sample-count').value),region_ids:[...$('regions').querySelectorAll('input:checked')].map(e=>e.value),eligibility_confirmed:$('eligible-confirmed').checked});await refresh();message('Fields saved. Review the exact exported images before freezing.');},'Sampling eligible fields and saving exact images…');
-bind('exclude',async()=>{study=await api(path('/fields/'+$('fields').value+'/exclude'),{reason:$('exclude-reason').value,replace:$('replace-field').checked});$('exclude-reason').value='';await refresh();await preview();message('Exclusion recorded. Replacement, if requested, follows the original random sequence.');});
+bind('exclude',async()=>{study=await api(path('/fields/'+$('fields').value+'/exclude'),{reason:$('exclude-reason').value,replace:$('replace-field').checked});$('exclude-reason').value='';clearPreview();await refresh();message('Exclusion recorded. Replacement, if requested, follows the original random sequence.');});
 bind('add-model',async()=>modelRow());bind('refresh-models',async()=>{const r=await api('/api/models/openai',{});$('model-list').replaceChildren(...r.models.map(id=>new Option(id,id)));$('model-note').textContent='Account IDs loaded. Confirm image input and structured-output support for the model you select.';});
 bind('freeze',async()=>{study=await api(path('/freeze'),{models:choices(),repeats:Number($('repeats').value),max_output_tokens:Number($('output-tokens').value),confirmed:$('freeze-confirmed').checked});$('attempts').value=Math.ceil(study.calls.length*1.2);await refresh();$('readers-panel').open=true;message('Dataset and protocol frozen. Add the independent readers.');});
 bind('add-reader',async()=>{await api(path('/readers'),{label:$('reader-name').value,role:$('reader-role').value});$('reader-name').value='';await refresh();message('Reader added. Download their individual package.');});

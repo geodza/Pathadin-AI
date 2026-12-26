@@ -92,6 +92,33 @@ class ReaderTests(unittest.TestCase):
         self.assertNotIn('detail_to_architecture',self.requests[0]['data'])
         self.assertNotIn('context_map_ids',self.requests[0]['data'])
         self.assertTrue(result['synthetic'])
+
+    def test_corrupt_checkpoint_never_overwrites_existing_reports(self):
+        self.prepare()
+        self.assertEqual('classified',self.run_read()['status'])
+        folder=self.work/'A'
+        prior={k:(folder/k).read_bytes() for k in ('reports.json','result.json','attempts.jsonl')}
+        (folder/'state.json').write_text('{','utf-8')
+        failed=self.run_read()
+        self.assertEqual(failed['status'],'technical_failure')
+        self.assertFalse(failed['comparable'])
+        for name,data in prior.items():
+            self.assertEqual(data,(folder/name).read_bytes())
+        self.assertEqual(len(self.requests),3)
+
+    def test_pause_while_building_packet_prevents_dispatch(self):
+        self.prepare()
+        checked=[]
+        original=im.verified_images
+        def verify(*a):
+            checked.append(True)
+            return original(*a)
+        with patch.object(im,'verified_images',side_effect=verify):
+            result=self.run_read(pause=lambda:bool(checked))
+        self.assertEqual(result['status'],'paused')
+        self.assertEqual(result['calls'],0)
+        self.assertEqual(self.requests,[])
+        self.assertEqual(self.run_read()['status'],'classified')
         self.assertEqual(set(['i000001','a000002','final']),set(json.loads((self.work/'A'/'reports.json').read_text())))
 
     def test_classifier_and_evidence_independence(self):

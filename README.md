@@ -1,8 +1,10 @@
 # Pathadin AI
 
-**Whole-slide image analysis for pathology research** · Version 5.2.0
+**Whole-slide image analysis for pathology research** · Version 5.2.1
 
 Open a digital slide, mark the tissue of interest, run a local detector and review its predictions at the original slide coordinates. Pathadin uses a Python service on your computer and a browser-based viewer.
+
+[What's changed in 5.2.1](docs/MAINTENANCE.md) covers slide switching, repeat analysis, mask revisions, duplicate fields and local performance checks.
 
 **Research use only.** Pathadin has not been clinically validated. A qualified pathologist should review the output.
 

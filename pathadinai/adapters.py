@@ -42,7 +42,7 @@ def response_schema(user):
     # Large synthesis sets still undergo the mandatory local citation validation.
     return schema
 
-def payload(provider,model,system,user,images,max_tokens):
+def payload(provider,model,system,user,images,max_tokens,*,openai_schema=None):
     """Translate transport only. Image bytes/order and prompt text are unchanged."""
     blocks = []
     for tid,data in images:
@@ -61,7 +61,7 @@ def payload(provider,model,system,user,images,max_tokens):
             'model':model,'instructions':system,'input':[{'role':'user','content':blocks}],
             'max_output_tokens':max_tokens,'store':False,
             'text':{'format':{'type':'json_schema','name':'pathology_read',
-                              'strict':True,'schema':response_schema(user)}}}
+                              'strict':True,'schema':response_schema(user) if openai_schema is None else openai_schema}}}
     if provider == 'anthropic':
         blocks.append({'type':'text','text':user})
         return 'https://api.anthropic.com/v1/messages', {'x-api-key':os.environ.get(KEYS[provider],''),
@@ -92,14 +92,19 @@ async def call(provider, model, system, user, images, max_tokens, cancelled, tra
     start = time.monotonic()
     if not os.environ.get(KEYS[provider]): raise ValueError('API key is not configured for '+provider)
     url,headers,body = payload(provider,model,system,user,images,max_tokens)
-    if len(canonical(body).encode()) > 20_000_000: raise ValueError('Request exceeds local 20 MB payload guard')
+    # Freeze and size the exact bytes that httpx would send for json=body.
+    # Retries reuse those bytes and never rebuild the complete image payload.
+    encoded = httpx.Request('POST',url,json=body).content
+    del body
+    if len(encoded) > 20_000_000: raise ValueError('Request exceeds local 20 MB payload guard')
+    headers['Content-Type'] = 'application/json'
     async with httpx.AsyncClient(timeout=httpx.Timeout(180,connect=20),transport=transport) as client:
         for attempt in range(4):
             if cancelled(): raise InterruptedError('Cancelled before API request')
             if on_attempt: on_attempt()
             delay = [5,10,20,20][attempt]
             try:
-                response = await client.post(url,headers=headers,json=body)
+                response = await client.post(url,headers=headers,content=encoded)
                 if response.status_code in {429,500,502,503,504,529}:
                     if attempt == 3: raise ValueError(f'{provider}: HTTP {response.status_code} after 4 attempts')
                     try: delay = min(60,max(delay,float(response.headers.get('retry-after',0))))

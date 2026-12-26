@@ -207,6 +207,21 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(json.loads(result['raw'])['primary_dx'],'insufficient_evidence')
                 self.assertTrue(result['usage'])
 
+    async def test_retry_uses_the_same_exact_encoded_body(self):
+        seen=[]
+        async def no_wait(seconds):pass
+        def handle(request):
+            self.assertEqual(request.headers['content-type'],'application/json')
+            seen.append(request.content)
+            if len(seen)==1:return httpx.Response(429)
+            return httpx.Response(200,json={'content':[{'type':'text','text':'{}'}]})
+        args=('anthropic','model','system','µm/px',[('image',b'png')],8000)
+        url,_,body=payload(*args)
+        expected=httpx.Request('POST',url,json=body).content
+        with patch.dict(os.environ,{'ANTHROPIC_API_KEY':'offline-key'}),patch('pathadinai.adapters.asyncio.sleep',no_wait):
+            await call(*args,lambda:False,transport=httpx.MockTransport(handle))
+        self.assertEqual(seen,[expected,expected])
+
     async def test_retry_attempt_cap_is_enforced_before_next_request(self):
         attempts=[]
         def on_attempt():

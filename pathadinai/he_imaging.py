@@ -154,6 +154,11 @@ def _link_fields(fields, grids, key, mpp):
 
 def plan_geometry(slide, mask, protocol, slide_key, views=None):
     """Return all required field geometries before rendering or transport."""
+    manifest, _ = _geometry_with_mask(slide, mask, protocol, slide_key, views)
+    return manifest
+
+
+def _geometry_with_mask(slide, mask, protocol, slide_key, views):
     if not isinstance(slide_key, str) or not slide_key.strip():
         raise ValueError('A unique slide key is required.')
     key = sha256(slide_key.encode('utf-8')).hexdigest()[:16]
@@ -178,7 +183,8 @@ def plan_geometry(slide, mask, protocol, slide_key, views=None):
         raise ValueError('The mask does not match the slide dimensions.')
     if not mask.image.getbbox():
         raise ValueError('The reviewed tissue mask is empty.')
-    if mask.metadata.get('sha256') and sha256(encode(mask.image)).hexdigest() != mask.metadata['sha256']:
+    mask_data = encode(mask.image) if mask.metadata.get('sha256') else None
+    if mask_data is not None and sha256(mask_data).hexdigest() != mask.metadata['sha256']:
         raise ValueError('The reviewed mask no longer matches its saved revision.')
     plan = protocol['image_plan']
     if plan.get('format','png_lossless')!='png_lossless' or plan.get('coverage','all_mask_intersecting')!='all_mask_intersecting':
@@ -248,7 +254,7 @@ def plan_geometry(slide, mask, protocol, slide_key, views=None):
                 mask={k:mask.metadata.get(k) for k in ('revision','sha256','reviewed','mask_dimensions',
                                                        'slide_dimensions','selected_fraction','algorithm')},
                 fragment_count=int(n_fragments), grids=coverage, fields=fields, links=links,
-                views={name:{} for name in selected})
+                views={name:{} for name in selected}), mask_data
 
 
 def _pixels(slide, field):
@@ -275,9 +281,11 @@ def _pixels(slide, field):
 
 
 def _save(folder, field, image):
-    # Reconstruct RGB pixels so EXIF, file paths, ICC text and source PNG
-    # metadata cannot hitch a ride on a crop or on the low-resolution map.
-    data = png(Image.frombytes('RGB', image.size, rgb(image).tobytes()))
+    # Copy pixels onto a fresh surface to strip all source metadata. Pillow
+    # copies them directly, without allocating an additional packed RGB buffer.
+    clean = Image.new('RGB', image.size)
+    clean.paste(rgb(image))
+    data = png(clean)
     target = folder/(field['id']+'.png')
     if target.exists():
         if target.read_bytes() != data:
@@ -422,14 +430,15 @@ def prepare(slide, mask, protocol, folder: Path, slide_key: str, views=None, mod
     folder.mkdir(parents=True, exist_ok=True)
     if (folder/'manifest.json').exists():
         raise ValueError('This plan is already frozen. Use a new folder for another revision.')
-    manifest = plan_geometry(slide, mask, protocol, slide_key, views)
+    manifest, mask_data = _geometry_with_mask(slide, mask, protocol, slide_key, views)
     models = list(models or [])
     manifest['limits'] = _limits(protocol, models)
     manifest['models_hash'] = digest(models)
     manifest['model_hashes'] = {_model_id(m):digest(m) for m in models}
-    mask_data = encode(mask.image)
+    if mask_data is None:
+        mask_data = encode(mask.image)
+        manifest['mask']['sha256'] = sha256(mask_data).hexdigest()
     (folder/'tissue-mask.png').write_bytes(mask_data)
-    manifest['mask']['sha256'] = sha256(mask_data).hexdigest()
     plan = protocol['image_plan']
     specs = [plan['views'][v] for v in manifest['views']]
     if any(v.get('locator') or v.get('overview') for v in specs):

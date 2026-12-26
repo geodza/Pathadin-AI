@@ -95,6 +95,83 @@ class WorkflowApiTests(unittest.TestCase):
         self.assertEqual(r['status'], 'complete', r.get('error'))
         return r
 
+    def test_mask_is_loaded_once_per_worker_and_checked_on_resume(self):
+        from pathadinai.app import DATA,mask_store
+        from pathadinai import ihc_api
+        with tempfile.TemporaryDirectory() as tmp:
+            image,_=fixture()
+            path=Path(tmp)/'mask-recovery.png'
+            image.save(path)
+            sid=self.post('/api/slides',dict(path=str(path),manual_mpp=[.5,.5]))['id']
+            mask_store.save(sid,Image.new('L',image.size,255),image.size,reviewed=True)
+            run=self.post('/api/ihc/preview',dict(slide_id=sid,markers='ER',marker='ER',
+                settings=dict(scope='tissue',field_unit='px',field_size=128)))
+            rid=run['id']
+            url='/api/ihc/runs/'+rid
+            frozen=DATA/'ihc'/rid/'tissue-mask.png'
+            data=frozen.read_bytes()
+            frozen.write_bytes(b'changed')
+            self.post(url+'/start',{})
+            for _ in range(100):
+                interrupted=self.client.get(url).json()
+                if interrupted['status']!='running':break
+                time.sleep(.025)
+            self.assertEqual(interrupted['status'],'partial')
+            self.assertIn('mask changed',interrupted['error'])
+            self.assertEqual(interrupted['completed'],run['completed'])
+            frozen.write_bytes(data)
+            with patch.object(ihc_api,'_read_tissue',wraps=ihc_api._read_tissue) as read:
+                complete=self.complete(rid)
+                self.assertEqual(read.call_count,1)
+            self.assertGreater(len(complete['completed']),2)
+            self.assertEqual(len(set(complete['completed'])),len(complete['plan']['fields']))
+            self.assertEqual(complete['summary'],complete['automatic_summary'])
+
+    def test_recover_committed_field_without_repeating_count(self):
+        from pathadinai.app import DATA
+        with tempfile.TemporaryDirectory() as tmp:
+            image,_=fixture()
+            path=Path(tmp)/'recover.png'
+            image.save(path)
+            sid=self.post('/api/slides',dict(path=str(path),manual_mpp=[.5,.5]))['id']
+            with patch('scipy.ndimage.uniform_filter',side_effect=AssertionError('unused hotspot')):
+                run=self.post('/api/ihc/preview',dict(slide_id=sid,markers='ER',marker='ER',
+                    settings=dict(scope='whole',field_unit='px',field_size=128)))
+            rid=run['id']
+            url='/api/ihc/runs/'+rid
+            index=run['completed'][0]
+            persisted=DATA/'ihc'/rid/'run.json'
+            record=json.loads(persisted.read_text(encoding='utf-8'))
+            record.update(completed=[],field_summaries={},automatic_field_summaries={})
+            persisted.write_text(json.dumps(record),encoding='utf-8')
+            field=url+'/fields/'+str(index)
+            self.assertEqual(self.client.get(field).status_code,404)
+            with patch('pathadinai.ihc.quantify',side_effect=AssertionError('counted twice')):
+                restored=self.post(field+'/preview',{})
+            self.assertEqual(restored['summary'],run['summary'])
+            self.assertEqual(restored['completed'],[index])
+            self.assertEqual(self.client.get(field).status_code,200)
+
+    def test_preview_prevents_concurrent_review_overwrite(self):
+        from pathadinai import ihc
+        with tempfile.TemporaryDirectory() as tmp:
+            image,_=fixture()
+            path=Path(tmp)/'preview-race.png'
+            image.save(path)
+            sid=self.post('/api/slides',dict(path=str(path),manual_mpp=[.5,.5]))['id']
+            quantify=ihc.quantify
+            def while_processing(*args):
+                [pending]=self.client.get('/api/ihc/runs',params={'slide_id':sid}).json()
+                response=self.client.post('/api/ihc/runs/'+pending['id']+'/review',
+                                          json=dict(revision=0,note='early'),headers=self.headers)
+                self.assertEqual(response.status_code,409)
+                return quantify(*args)
+            with patch.object(ihc,'quantify',side_effect=while_processing):
+                run=self.post('/api/ihc/preview',dict(slide_id=sid,markers='ER',marker='ER',
+                    settings=dict(scope='whole',field_unit='px',field_size=128)))
+            reviewed=self.post('/api/ihc/runs/'+run['id']+'/review',dict(revision=0,note='saved'))
+            self.assertEqual(reviewed['review']['note'],'saved')
+
     def test_saved_area_pages_thumbnails_and_corrected_counts(self):
         with tempfile.TemporaryDirectory() as tmp:
             image, _ = fixture();path = Path(tmp)/'area-navigation.png';image.save(path)

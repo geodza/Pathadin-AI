@@ -5,7 +5,9 @@ import hashlib
 import io
 import json
 import math
+import shutil
 import threading
+import tempfile
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -19,7 +21,8 @@ from starlette.background import BackgroundTask
 
 from . import ihc
 from .fields import render
-from .local_jobs import _csv_text, _signature
+from .local_jobs import _csv_text
+from .sources import source_digest as _signature
 from .protocol import canonical, digest, same_reader, slide_provenance
 from .slide import png
 
@@ -91,6 +94,36 @@ def atomic(path, obj):
     temp.replace(path)
 
 
+def _saved_runs(root):
+    """Leave damaged records intact without blocking unrelated work."""
+    for path in root.glob('*/run.json'):
+        try:
+            record = json.loads(path.read_text(encoding='utf-8'))
+            if (isinstance(record, dict) and record.get('id') == path.parent.name
+                    and all(k in record for k in ('marker','slide_id','slide','status','summary'))
+                    and isinstance(record.get('created_at'), str)):
+                yield path, record
+        except (OSError,ValueError):
+            continue
+
+
+def _read_tissue(folder,record):
+    """Verify and decode a frozen mask once per worker, even after restart."""
+    from PIL import Image
+    expected = record.get('tissue_mask')
+    if not expected:
+        if record['settings']['scope'] == 'tissue':
+            raise ValueError('The frozen mask information is missing. Create a new IHC preview.')
+        return None
+    raw = (folder/'tissue-mask.png').read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected['sha256']:
+        raise ValueError('The frozen IHC tissue mask changed. Restore it or create a new preview.')
+    with Image.open(io.BytesIO(raw)) as image:
+        if list(image.size) != expected['mask_dimensions'] or expected['slide_dimensions'] != record['slide']['dimensions']:
+            raise ValueError('The frozen IHC mask dimensions are inconsistent.')
+        return image.copy()
+
+
 def combine(summaries, profile):
     counts = [sum(s['class_counts'][i] for s in summaries) for i in range(4)]
     n, pos = sum(counts), sum(counts[1:])
@@ -117,8 +150,7 @@ def install(app, DATA, get_slide, mask_store, start):
     lock = threading.RLock()
     active = set()
     cancel = set()
-    for path in root.glob('*/run.json'):
-        record = json.loads(path.read_text(encoding='utf-8'))
+    for path,record in _saved_runs(root):
         if record['status'] == 'running':
             record['status'] = 'interrupted'
             atomic(path, record)
@@ -133,6 +165,8 @@ def install(app, DATA, get_slide, mask_store, start):
             return json.loads((folder(rid)/'run.json').read_text(encoding='utf-8'))
         except FileNotFoundError:
             raise HTTPException(404, 'Unknown IHC run')
+        except (OSError,ValueError) as exc:
+            raise HTTPException(409, 'Cannot read this saved IHC run. Restore the original run file.') from exc
 
     def save(record):
         score_record(record)
@@ -187,10 +221,8 @@ def install(app, DATA, get_slide, mask_store, start):
                 raise ValueError('The slide file changed. Create a new IHC preview.')
         return slide
 
-    def process(record, index):
-        from PIL import Image
+    def process(record, index, tissue=None):
         import tifffile
-        import shutil
         if shutil.disk_usage(root).free < 512*1024*1024:
             raise ValueError('Less than 512 MB free. Free disk space, then resume this IHC run.')
         s = ihc.Settings(**record['settings'])
@@ -198,8 +230,6 @@ def install(app, DATA, get_slide, mask_store, start):
         field = checked_field(record, index)
         target = field_folder(record['id'], index)
         target.mkdir(exist_ok=True)
-        tissue_path = folder(record['id'])/'tissue-mask.png'
-        tissue = Image.open(tissue_path).copy() if tissue_path.exists() else None
         image = render(slide, field['rect'], field['pixels'])
         gate = ihc.gate_for_field(field, slide.dimensions, record['regions'], s, tissue)
         result, labels, compartments, stain = ihc.quantify(image, field, gate, s)
@@ -219,13 +249,14 @@ def install(app, DATA, get_slide, mask_store, start):
         return result
 
     def read_result(record, index):
-        checked_field(record, index)
+        field = checked_field(record, index)
         path = field_folder(record['id'], index)/'result.json'
         if not path.exists():
             raise HTTPException(404, 'This field has not been counted yet')
         result = json.loads(path.read_text(encoding='utf-8'))
-        if result['plan_fingerprint'] != record['fingerprint']:
-            raise HTTPException(409, 'Field belongs to a different plan')
+        if (result.get('plan_fingerprint') != record['fingerprint']
+                or result.get('index') != index or result.get('field') != field):
+            raise HTTPException(409, 'Result belongs to another field or plan')
         return result
 
     def masks(record, index):
@@ -242,17 +273,18 @@ def install(app, DATA, get_slide, mask_store, start):
             stain = compartments
         return labels, compartments, stain
 
-    def rows(record, index, result=None):
+    def rows(record, index, result=None, layers=None):
         result = dict(result or read_result(record, index))
         edited = record.get('mask_edits', {}).get(str(index), {})
         if edited:
             from PIL import Image
             from .ihc_measure import dab_channel, measure
-            _, compartments, stain = masks(record, index)
+            _, compartments, stain = layers if layers is not None else masks(record, index)
             with Image.open(field_folder(record['id'], index)/'image.png') as image:
                 dab = dab_channel(image)
             field = checked_field(record, index)
             x, y, w, h = field['rect']; pw, ph = field['pixels']
+            settings = ihc.Settings(**record['settings'])
             updated = []
             for original in result['cells']:
                 cell = dict(original)
@@ -263,7 +295,7 @@ def install(app, DATA, get_slide, mask_store, start):
                     cell['automatic_membrane_complete'] = original.get('membrane_complete')
                     cell.update(measure(dab[ay:by, ax:bx], compartments[ay:by, ax:bx] == cid,
                                         stain[ay:by, ax:bx] == cid, (cy-ay, cx-ax), field['effective_mpp'] or [1., 1.],
-                                        ihc.Settings(**record['settings']), manual=True))
+                                        settings, manual=True))
                     cell['mask_reviewed'] = True
                 updated.append(cell)
             result['cells'] = updated
@@ -274,8 +306,8 @@ def install(app, DATA, get_slide, mask_store, start):
         return cells
 
     def add_result(record, index, result):
-        new_field = index not in record['completed']
-        if index not in record['completed']:
+        new_field = str(index) not in record['field_summaries']
+        if new_field:
             record['completed'].append(index)
         if record['settings'].get('sampling') == 'hotspot_1000':
             from .ihc_workflow import sample_cells
@@ -289,13 +321,19 @@ def install(app, DATA, get_slide, mask_store, start):
             record['summary'] = combine(list(record['field_summaries'].values()), record['settings']['profile'])
             record['automatic_summary'] = combine(list(record['automatic_field_summaries'].values()), record['settings']['profile'])
             return
-        record['field_summaries'][str(index)] = ihc.aggregate(rows(record, index, result), record['settings']['profile'])
+        edited = record['corrections'].get(str(index)) or record.get('mask_edits',{}).get(str(index))
+        record['field_summaries'][str(index)] = (ihc.aggregate(rows(record, index, result), record['settings']['profile'])
+                                                 if edited else result['automatic_summary'])
         record['summary'] = combine(list(record['field_summaries'].values()), record['settings']['profile'])
         record.setdefault('automatic_field_summaries', {})[str(index)] = result['automatic_summary']
-        for completed in record['completed']:
-            if str(completed) not in record['automatic_field_summaries']:
-                record['automatic_field_summaries'][str(completed)] = read_result(record, completed)['automatic_summary']
-        record['automatic_summary'] = combine(list(record['automatic_field_summaries'].values()), record['settings']['profile'])
+        if len(record['automatic_field_summaries']) != len(record['completed']):
+            for completed in record['completed']:
+                if str(completed) not in record['automatic_field_summaries']:
+                    record['automatic_field_summaries'][str(completed)] = read_result(record, completed)['automatic_summary']
+        if not record['corrections'] and not record.get('mask_edits') and not record.get('sample'):
+            record['automatic_summary'] = record['summary']
+        elif new_field or 'automatic_summary' not in record:
+            record['automatic_summary'] = combine(list(record['automatic_field_summaries'].values()), record['settings']['profile'])
 
     def public(record):
         score_record(record)
@@ -308,36 +346,44 @@ def install(app, DATA, get_slide, mask_store, start):
         return result
 
     def work(rid):
-        record = load(rid)
+        record = None
         try:
+            record = load(rid)
+            tissue = _read_tissue(folder(rid),record)
+            completed = set(record['completed'])
             ordered = sorted(record['plan']['fields'], key=lambda f: f.get('distance_squared', f['index']))
             for f in ordered:
                 if rid in cancel:
                     record['status'] = 'cancelled'
                     break
                 index = f['index']
-                if index in record['completed']:
+                if index in completed:
                     continue
                 sample = record.get('sample', {})
                 if sample.get('selected_cells', 0) >= 1000 and f.get('distance_squared', 0) > sample['radius_squared']:
                     record['status'] = 'complete'
                     break
                 path = field_folder(rid, index)/'result.json'
-                result = read_result(record, index) if path.exists() else process(record, index)
+                result = read_result(record, index) if path.exists() else process(record, index, tissue)
                 add_result(record, index, result)
+                completed.add(index)
                 with lock:
                     save(record)
             else:
                 record['status'] = 'complete'
             record['finished_at'] = now()
         except Exception as exc:
-            record['status'] = 'partial'
-            record['error'] = str(exc)
+            if record is not None:
+                record['status'] = 'partial'
+                record['error'] = str(exc)
         finally:
             with lock:
-                save(record)
-                active.discard(rid)
-                cancel.discard(rid)
+                try:
+                    if record is not None:
+                        save(record)
+                finally:
+                    active.discard(rid)
+                    cancel.discard(rid)
 
     @app.post('/api/ihc/markers')
     def panel(body: Panel):
@@ -411,12 +457,17 @@ def install(app, DATA, get_slide, mask_store, start):
                 raise ValueError('Generate and save a reviewed tissue mask first, or choose saved regions')
             if tissue and not tissue.metadata['reviewed']:
                 raise ValueError('Save the reviewed tissue mask before IHC counting')
+            if tissue and (tissue.width,tissue.height) != tuple(slide.dimensions):
+                raise ValueError('The reviewed tissue mask does not match the slide dimensions.')
+            if regions.get('slide_dimensions',list(slide.dimensions)) != list(slide.dimensions):
+                raise ValueError('The saved regions do not match the slide dimensions.')
             planning_mask = tissue.image if tissue else None
             hotspot = None
             if body.settings.scope == 'whole':
                 # Whole-image scheduling may reject blank background. An
                 # explicitly selected polygon uses its exact boundary instead.
-                planning_mask, _ = overview_search(slide, body.settings, regions['regions'], planning_mask)
+                planning_mask, _ = overview_search(slide, body.settings, regions['regions'], planning_mask,
+                                                   include_hotspot=False)
             p = ihc.plan(slide, body.settings, regions['regions'], planning_mask)
             # Do not copy the private reference diagnosis into an IHC run.
             frozen = {'algorithm': ihc.ALGORITHM, 'slide_id': body.slide_id, 'slide': dict(slide.info(), name=Path(slide.path).name), 'panel': names,
@@ -429,6 +480,10 @@ def install(app, DATA, get_slide, mask_store, start):
             import importlib.metadata
             frozen['dependencies'] = {name: importlib.metadata.version(name) for name in ('numpy', 'scipy', 'scikit-image', 'pillow')}
             rid = uuid.uuid4().hex
+            with lock:
+                # The preview becomes discoverable when the run file is
+                # written. Block edits to that record until its first commit.
+                active.add(rid)
             record = dict(frozen, id=rid, fingerprint=digest(frozen), created_at=now(), status='previewed',
                           completed=[], corrections={}, mask_edits={}, revision=0, field_summaries={}, automatic_field_summaries={}, history=[],
                           review={'her2_score': None, 'note': ''}, summary=combine([], body.settings.profile),
@@ -438,7 +493,7 @@ def install(app, DATA, get_slide, mask_store, start):
             if tissue:
                 tissue.snapshot(folder(rid))
             save(record)
-            result = process(record, p['preview_index'])
+            result = process(record, p['preview_index'], tissue.image if tissue else None)
             add_result(record, p['preview_index'], result)
             save(record)
             return public(record)
@@ -452,13 +507,13 @@ def install(app, DATA, get_slide, mask_store, start):
         finally:
             with lock:
                 active.discard('preview')
+                active.discard(rid)
 
     @app.get('/api/ihc/runs')
     def list_runs(slide_id: str | None = None):
-        records = [json.loads(p.read_text(encoding='utf-8')) for p in root.glob('*/run.json')]
-        return [{k: r[k] for k in ('id', 'marker', 'slide_id', 'slide', 'status', 'created_at', 'summary')}
-                for r in sorted(records, key=lambda r: r['created_at'], reverse=True)
-                if slide_id is None or r['slide_id'] == slide_id]
+        records = [{k: r[k] for k in ('id', 'marker', 'slide_id', 'slide', 'status', 'created_at', 'summary')}
+                   for _,r in _saved_runs(root) if slide_id is None or r['slide_id'] == slide_id]
+        return sorted(records, key=lambda r: r['created_at'], reverse=True)
 
     @app.get('/api/ihc/runs/{rid}')
     def status(rid: str):
@@ -494,12 +549,21 @@ def install(app, DATA, get_slide, mask_store, start):
                     checked_slide(record)
                 except (ValueError, OSError) as exc:
                     raise HTTPException(409, str(exc)) from exc
-            active.add(rid)
             cancel.discard(rid)
             record.pop('error', None)
+            record.pop('finished_at', None)
             record['status'] = 'running'
             save(record)
-            start(asyncio.to_thread(work, rid))
+            active.add(rid)
+            pending = asyncio.to_thread(work, rid)
+            try:
+                start(pending)
+            except Exception:
+                pending.close()
+                active.discard(rid)
+                record['status'] = 'interrupted'
+                save(record)
+                raise
             return public(record)
 
     @app.post('/api/ihc/runs/{rid}/cancel')
@@ -524,10 +588,16 @@ def install(app, DATA, get_slide, mask_store, start):
                 raise HTTPException(409, 'Wait for or stop counting before previewing an unprocessed field')
             active.add(rid)
         try:
-            result = process(record, index)
+            # A crash can leave a committed field ahead of the run index.
+            if (field_folder(rid, index)/'result.json').exists():
+                result = read_result(record,index)
+            else:
+                result = process(record, index, _read_tissue(folder(rid),record))
             add_result(record, index, result)
             save(record)
             return public(record)
+        except (ValueError,OSError) as exc:
+            raise HTTPException(409,str(exc)) from exc
         finally:
             with lock:
                 active.discard(rid)
@@ -535,6 +605,8 @@ def install(app, DATA, get_slide, mask_store, start):
     @app.get('/api/ihc/runs/{rid}/fields/{index}')
     def field_result(rid: str, index: int):
         record = load(rid)
+        if str(index) not in record['field_summaries']:
+            raise HTTPException(404, 'This field has not been committed yet')
         result = read_result(record, index)
         result['cells'] = rows(record, index, result)
         result['summary'] = record['field_summaries'][str(index)]
@@ -556,13 +628,14 @@ def install(app, DATA, get_slide, mask_store, start):
             return Response(buf.getvalue(), media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=3600'})
         if name in {'overlay.png', 'reviewed-stain-mask.tif'}:
             import tifffile
-            labels, compartments, stain = masks(record, index)
+            layers = masks(record, index)
+            labels, compartments, stain = layers
             if name == 'reviewed-stain-mask.tif':
                 if not (target/'stain-mask.tif').exists():
                     raise HTTPException(404, 'This archived algorithm did not save a stain-positive pixel mask')
                 buf = io.BytesIO();tifffile.imwrite(buf, stain, compression='zlib', metadata=None)
                 return Response(buf.getvalue(), media_type='image/tiff', headers={'Cache-Control': 'no-store'})
-            display = ihc.overlay(labels, rows(record, index, result),
+            display = ihc.overlay(labels, rows(record, index, result, layers),
                                   None if layer in {'nuclei', 'negative'} else compartments if layer == 'compartment' else stain,
                                   layer='stain' if layer in {'stain', 'compartment'} else layer)
             buf = io.BytesIO(); display.save(buf, 'PNG')
@@ -663,7 +736,9 @@ def install(app, DATA, get_slide, mask_store, start):
         provenance = slide_provenance(record['slide'])
         metadata = [_csv_text(value) if value is not None else '' for value in provenance.values()]
         try:
-            with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
+            with (zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive,
+                  tempfile.SpooledTemporaryFile(max_size=4*1024*1024,dir=folder(rid)) as table,
+                  io.TextIOWrapper(table,encoding='utf-8',newline='') as text):
                 archive.writestr('run.json', canonical(record))
                 archive.writestr('README.txt', 'Pathadin AI IHC research export\nCoordinates: uncropped level-zero pixels, x right, y down.\n'
                     'instances.tif: uint32 nucleus instance IDs; 0 is background. IDs are unique within each field.\n'
@@ -677,25 +752,24 @@ def install(app, DATA, get_slide, mask_store, start):
                     'run.json stores settings, source hashes, corrections, frozen ROI and partial/complete status.\n'
                     'HER2 estimates, when enabled, are preliminary pattern-based research outputs. The pathologist score is separate.\n'
                     'No automatic tumour/stroma separation. No validated clinical HER2 score.\n')
-                with archive.open('cells.csv', 'w') as raw:
-                    with io.TextIOWrapper(raw, encoding='utf-8', newline='') as text:
-                        writer = csv.writer(text)
-                        writer.writerow(['field', 'cell_id', 'marker', 'compartment', 'x_level0', 'y_level0', 'area', 'area_unit', 'mean_dab_od', 'automatic_class', 'reviewed_class', 'excluded', 'membrane_coverage', 'membrane_complete', 'membrane_pattern', 'stained_pixels', 'measurement_pixels', 'mask_reviewed', 'outside_hotspot_sample', *provenance])
-                        for index in sorted(record['completed']):
-                            result = read_result(record, index)
-                            for c in rows(record, index, result):
-                                marker = _csv_text(record['marker'])
-                                writer.writerow([index, c['id'], marker, record['settings']['profile'], *c['centroid'], c['area'], result['area_unit'], c['mean_dab_od'], c['automatic_intensity'], c['intensity'], c['excluded'], c['ring_completeness'], c.get('membrane_complete'), c.get('membrane_pattern'), c.get('stained_pixels'), c.get('measurement_pixels'), c.get('mask_reviewed', False), c.get('sampled_out', False), *metadata])
+                # ZipFile can only have one member open for writing. Spool CSV
+                # alongside each field so reviewed segmentation is done once.
+                writer = csv.writer(text)
+                marker = _csv_text(record['marker'])
+                writer.writerow(['field', 'cell_id', 'marker', 'compartment', 'x_level0', 'y_level0', 'area', 'area_unit', 'mean_dab_od', 'automatic_class', 'reviewed_class', 'excluded', 'membrane_coverage', 'membrane_complete', 'membrane_pattern', 'stained_pixels', 'measurement_pixels', 'mask_reviewed', 'outside_hotspot_sample', *provenance])
                 for index in sorted(record['completed']):
                     source = field_folder(rid, index)
                     prefix = source.name+'/'
                     result = read_result(record, index)
-                    cells = rows(record, index, result)
+                    layers = masks(record, index)
+                    labels, compartments, stain = layers
+                    cells = rows(record, index, result, layers)
+                    for c in cells:
+                        writer.writerow([index, c['id'], marker, record['settings']['profile'], *c['centroid'], c['area'], result['area_unit'], c['mean_dab_od'], c['automatic_intensity'], c['intensity'], c['excluded'], c['ring_completeness'], c.get('membrane_complete'), c.get('membrane_pattern'), c.get('stained_pixels'), c.get('measurement_pixels'), c.get('mask_reviewed', False), c.get('sampled_out', False), *metadata])
                     for name in ('result.json', 'image.png', 'instances.tif', 'rings.tif', 'compartments.tif', 'stain-mask.tif', 'counting-area.png'):
                         if (source/name).exists():
                             archive.write(source/name, prefix+name)
                     import tifffile
-                    labels, compartments, stain = masks(record, index)
                     has_stain = (source/'stain-mask.tif').exists()
                     if has_stain:
                         buf = io.BytesIO();tifffile.imwrite(buf, stain, compression='zlib', metadata=None)
@@ -717,6 +791,10 @@ def install(app, DATA, get_slide, mask_store, start):
                     archive.writestr(prefix+'cells.geojson', canonical({'type': 'FeatureCollection',
                         'coordinate_system': 'level-zero pixels; top-left origin', **provenance,
                         'dimensions':record['slide']['dimensions'], 'mpp':record['slide']['mpp'], 'features':features}))
+                text.flush()
+                table.seek(0)
+                with archive.open('cells.csv','w',force_zip64=True) as csv_member:
+                    shutil.copyfileobj(table,csv_member)
                 if (folder(rid)/'tissue-mask.png').exists():
                     archive.write(folder(rid)/'tissue-mask.png', 'tissue-mask.png')
             return FileResponse(target, filename=f'Pathadin-IHC-{rid[:8]}.zip', background=BackgroundTask(target.unlink, missing_ok=True))

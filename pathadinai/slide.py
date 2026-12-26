@@ -2,9 +2,9 @@ import io
 import math
 import os
 import threading
-from pathlib import Path
 from PIL import Image, ImageChops, ImageOps
 from .isyntax_reader import FRAME as ISYNTAX_FRAME, ISyntaxReader
+from .sources import ISYNTAX, OPENSLIDE, RASTERS, resolve_path
 
 OPENSLIDE_ERROR = None
 _dll_handle = None
@@ -50,17 +50,24 @@ def png(image):
 
 class Slide:
     def __init__(self, path, manual_mpp=None):
-        self.isyntax = bool(path and Path(str(path).strip().strip('"')).suffix.lower()=='.isyntax')
-        self.raster = bool(path and Path(str(path).strip().strip(chr(34))).suffix.lower() in {".jpg",".jpeg",".png",".bmp",".webp"})
+        p = resolve_path(path)
+        suffix = p.suffix.lower()
+        self.isyntax = suffix == ISYNTAX
+        self.raster = suffix in RASTERS
         self.pixel_only = self.raster and not manual_mpp
         self.lock = threading.RLock()
-        self.path = str(path) if path else None
+        self.path = str(p)
+        self._overview = None
         self.handle = None
         self.scan_bounds = None
         if self.raster:
-            self.path = str(Path(str(path).strip().strip(chr(34))).expanduser().resolve())
             with Image.open(self.path) as source:
-                self.image = rgb(ImageOps.exif_transpose(source).convert('RGBA'))
+                oriented = ImageOps.exif_transpose(source)
+                if oriented.mode == 'RGB' and 'transparency' not in oriented.info:
+                    self.image = oriented
+                    self.image.info.clear()
+                else:
+                    self.image = rgb(oriented.convert('RGBA'))
             self.dimensions = self.image.size
             self.mpp = list(manual_mpp) if manual_mpp else [1.0,1.0]
             self.mpp_source = 'manual override' if manual_mpp else 'uncalibrated pixels'
@@ -69,12 +76,10 @@ class Slide:
             self.downsamples = [1.0]
         else:
             if not self.isyntax and openslide is None: raise ValueError('OpenSlide unavailable: ' + str(OPENSLIDE_ERROR))
-            p = Path(str(path).strip().strip('"')).expanduser().resolve()
-            self.path = str(p)
             if not p.is_file(): raise ValueError('Slide file does not exist')
-            if not self.isyntax and p.suffix.lower() not in {'.svs','.mrxs','.ndpi','.scn','.tif','.tiff','.vms','.vmu','.bif'}:
+            if not self.isyntax and suffix not in OPENSLIDE:
                 raise ValueError('Select a Philips iSyntax or OpenSlide-compatible WSI file')
-            if p.suffix.lower() == '.mrxs' and not p.with_suffix('').is_dir():
+            if suffix == '.mrxs' and not p.with_suffix('').is_dir():
                 raise ValueError('Mirax requires its same-named sibling folder of .dat files')
             self.handle = ISyntaxReader(p) if self.isyntax else openslide.OpenSlide(str(p))
             self.dimensions = self.handle.dimensions
@@ -121,11 +126,19 @@ class Slide:
 
     def overview(self, edge=1024):
         with self.lock:
+            if edge == 1024 and self._overview is not None:
+                if self.isyntax:
+                    self.handle.verify_source()
+                return self._overview.copy()
             if self.raster:
                 im = self.image.copy()
                 im.thumbnail((edge,edge))
-                return im
-            return rgb(self.handle.get_thumbnail((edge,edge)))
+            else:
+                im = rgb(self.handle.get_thumbnail((edge,edge)))
+            # Keep one small unannotated thumbnail. Callers may draw on their copy.
+            if edge == 1024:
+                self._overview = im.copy()
+            return im
 
     def tile(self, rect, target, edge=512):
         x,y,w,h = rect

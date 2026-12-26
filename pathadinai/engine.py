@@ -2,14 +2,13 @@ import asyncio
 import copy
 import json
 import math
-import os
 import threading
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from . import adapters
-from .bundle import prepare, verify_images
+from .bundle import BundleIndex, prepare
 from .protocol import VERSION, canonical, digest, system_prompt, validate_read, geojson, agreement
 
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -70,9 +69,10 @@ class Engine:
         job['additional_context'] = text
         self.save(job)
 
-    def prepare(self,jid,slide,tissue_mask=None):
+    def prepare(self,jid,slide,tissue_mask=None,*,field_plan=None):
         job = self.jobs[jid]
         job['status'] = 'preparing'
+        job.pop('error',None)
         self.save(job)
         started = time.monotonic()
         def progress(done,total):
@@ -86,7 +86,8 @@ class Engine:
             s = job['settings']
             if s.get('field_settings'):
                 from .fields import prepare_fields
-                manifest=prepare_fields(slide,self.root/jid/'bundle',s['field_settings'],tissue_mask,progress,self.cancels[jid].is_set)
+                manifest=prepare_fields(slide,self.root/jid/'bundle',s['field_settings'],tissue_mask,
+                                        progress,self.cancels[jid].is_set,planned=field_plan)
             else:
                 manifest = prepare(slide,self.root/jid/'bundle',s['target_mpp'],s['batch_size'],s['filter_blank'],progress,self.cancels[jid].is_set,tissue_mask=tissue_mask)
             job['manifest'] = manifest
@@ -105,30 +106,56 @@ class Engine:
             job['status'],job['error'] = 'failed','Manifest fingerprint mismatch'
             self.save(job)
             return
+        try:
+            index = BundleIndex(manifest)
+        except (ValueError, KeyError) as exc:
+            job['status'],job['error'] = 'failed',str(exc)
+            self.save(job)
+            return
         job['status'] = 'running'
+        job.pop('error',None)
+        job.pop('agreement',None)
         job['started_at'] = now()
         job['concurrency'],job['reuse_completed'] = concurrency,reuse_completed
         job['max_calls_per_model'],job['max_output_tokens'] = max_calls,max_tokens
         self.cancels.setdefault(jid,threading.Event()).clear()
         cancel = self.cancels[jid].is_set
-        # One active request per provider; independent providers may progress together.
+        # Bound active requests per provider across all selected models.
         semaphores = {p:asyncio.Semaphore(concurrency) for p in ['openai','anthropic','gemini']}
         previous = {r['key']:r for r in job['models']}
         job['models'] = list(previous.values())
-        selected = []
+        selected = {}
         for model in models:
             key = model['provider']+':'+model['model']
+            if key in selected:
+                continue
             if key not in previous:
                 result = {'key':key,**model,'calls':{},'status':'queued','flags':[]}
                 job['models'].append(result)
             else: result = previous[key]
-            selected.append(result)
+            selected[key] = result
         self.save(job)
 
         async def run_model(result):
-            if result['status'] == 'complete' and reuse_completed: return
+            same_bundle = result.get('bundle_fingerprint') == manifest['fingerprint']
+            if result['status'] == 'complete' and reuse_completed and same_bundle: return
+            # A failed forced repeat must never show the previous final diagnosis,
+            # untouched batch reads or their overlays as evidence for this attempt.
+            if not reuse_completed or not same_bundle:
+                previous_calls = result['calls']
+                result['calls'] = {}
+                if reuse_completed and job.get('parent_run_id'):
+                    # A repaired bundle can retain identical batches only. Mismatched
+                    # and shifted records stay in the original job for inspection.
+                    result['calls'] = index.reusable_batches(previous_calls)
+                elif previous_calls:
+                    prior = {key: result[key] for key in ('status','finished_at','final','flags',
+                             'bundle_fingerprint','prompt_hash','transport_settings') if key in result}
+                    result.setdefault('previous_runs', []).append(dict(prior,calls=previous_calls))
+                result['flags'] = sorted({flag for call in result['calls'].values() for flag in call.get('flags',[])})
+            for key in ('final','geojson','finished_at','latency_s','error','phase'):
+                result.pop(key, None)
             result['status'] = 'running'
-            result.pop('error',None)
             system = system_prompt(job['menu'])
             if manifest.get('field_settings'):
                 system += '\nV2 fields: first assess architecture and normal organ structures using the overview and large fields. Images ending -detail are native center crops of their parent tile, not separate tile IDs. Locator images mark fields on the overview. Cite parent tile IDs only. Resized architectural fields and sampled native center crops do not provide exhaustive cellular detail. Consider benign mimics and insufficient evidence; do not infer malignancy from atypical-looking cells alone.'
@@ -140,12 +167,12 @@ class Engine:
             result['prompt_hash'],result['bundle_fingerprint'] = digest(system),manifest['fingerprint']
             result['transport_settings'] = {'max_output_tokens':max_tokens,'openai_detail':'high' if result['provider']=='openai' else None,
                                              'temperature':'provider default','synthesis_fan_in':4}
-            tiles = {t['id']:t for t in manifest['tiles']}
+            tiles = index.tiles
             async def invoke(call_id,task,ids,images,require_all):
                 if job.get('additional_context'):
                     task['additional_context'] = job['additional_context']
                 user = canonical(task)
-                request_fingerprint = digest({'system':system,'user':user,'images':[(tid,__import__('hashlib').sha256(b).hexdigest()) for tid,b in images]})
+                request_fingerprint = digest({'system':system,'user':user,'images':[(tid,index.hashes[tid]) for tid,_ in images]})
                 cached = result['calls'].get(call_id)
                 if reuse_completed and cached and cached.get('read') and cached.get('request_fingerprint') == request_fingerprint:
                     return cached['read']
@@ -157,6 +184,7 @@ class Engine:
                 result['calls'][call_id] = record
                 self.save(job)
                 def on_attempt():
+                    if cancel(): raise InterruptedError('Cancelled')
                     if attempt_guard: attempt_guard()
                     if result.get('request_attempts',0) >= max_calls:
                         raise ValueError('Request-attempt budget exhausted; increase budget to resume')
@@ -182,8 +210,9 @@ class Engine:
                 reports = [None] * len(batches)
                 result['completed_batches'] = 0
                 async def read_batch(i):
+                    if cancel(): raise InterruptedError('Cancelled')
                     ids = batches[i]
-                    images = await asyncio.to_thread(verify_images,self.root/jid/'bundle',manifest,ids)
+                    images = await asyncio.to_thread(index.verify,self.root/jid/'bundle',ids)
                     task = {'stage':'batch','organ':job['organ'],'target_mpp':manifest['target_mpp'],
                             'analysis_mpp':manifest.get('analysis_mpp',[manifest['target_mpp']]*2),
                             'tile_ids':ids,'manifest':[tiles[t] for t in ids],
@@ -205,7 +234,9 @@ class Engine:
                 while True:
                     group_count=math.ceil(len(reports)/4)
                     combined=[None]*group_count
+                    saved_groups=0
                     async def synthesize_group(group_index):
+                        nonlocal saved_groups
                         i=group_index*4
                         group=reports[i:i+4]
                         allowed=sorted(set(t for r in group for region in r['regions'] for t in region['tile_ids']))
@@ -213,7 +244,8 @@ class Engine:
                               'instruction':'Integrate all reports. Cite only their evidence tile IDs. assessed_tile_ids may be empty; you receive reports, not new images. State that this is a hierarchical synthesis.'}
                         if len(canonical(task))>100_000:raise ValueError('Synthesis exceeds context guard; no reports were silently dropped')
                         combined[group_index]=await invoke(f'synthesis-{level:03d}-{group_index:06d}',task,allowed,[],False)
-                        result['phase']=f'Synthesizing level {level+1}: {sum(x is not None for x in combined)}/{group_count} reports saved'
+                        saved_groups+=1
+                        result['phase']=f'Synthesizing level {level+1}: {saved_groups}/{group_count} reports saved'
                         self.save(job)
                     for offset in range(0,group_count,concurrency):
                         result['phase']=f'Synthesizing level {level+1}: {offset}/{group_count} reports saved'
@@ -243,7 +275,7 @@ class Engine:
                     result['geojson']['partial'] = True
             self.save(job)
 
-        await asyncio.gather(*(run_model(r) for r in selected))
+        await asyncio.gather(*(run_model(r) for r in selected.values()))
         job['status'] = 'complete' if all(r['status']=='complete' for r in job['models']) else ('cancelled' if cancel() else 'partial')
         job['agreement'] = agreement(job['models'])
         self.save(job)

@@ -12,7 +12,8 @@ class ClearInput(BaseModel):
 def install(app,engine,get_job):
     def inventory(jid):
         if not re.fullmatch(r'[0-9a-f]{32}',jid):raise HTTPException(400,'Invalid run ID')
-        job=get_job(jid)
+        job=engine.jobs.get(jid)
+        if job is None:raise HTTPException(404,'Unknown run')
         if job['status'] in {'running','queued','preparing'} or job.get('experiment_id'):
             raise HTTPException(409,'Active runs and comparison caches are protected')
         root=engine.root.resolve();run=engine.root/jid;folder=run/'bundle'
@@ -28,13 +29,13 @@ def install(app,engine,get_job):
         return folder,files,snapshot
 
     @app.get('/api/cache')
-    async def cache_list():
+    def cache_list():
         rows=[]
         for jid in list(engine.jobs):
             try:
                 folder,files,snapshot=inventory(jid)
                 if files:
-                    job=get_job(jid);rows.append({'id':jid,'organ':job['organ'],'status':job['status'],'bytes':sum(f[1] for f in files),'files':len(files),'snapshot':snapshot})
+                    job=engine.jobs[jid];rows.append({'id':jid,'organ':job['organ'],'status':job['status'],'bytes':sum(f[1] for f in files),'files':len(files),'snapshot':snapshot})
             except HTTPException:continue
         return {'runs':rows,'note':'Only inactive analysis image caches are listed. Reports, GeoJSON, masks, regions, original slides and API keys are preserved. Cleared runs cannot resume or export tiles. Comparison caches are protected.'}
 

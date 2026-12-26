@@ -124,12 +124,13 @@ def _payload(request, params, images):
     provider = request['provider']
     if provider not in adapters.KEYS:
         raise ReadError('unsupported_provider')
-    # Share the legacy providers' exact PNG envelope. Override the OpenAI schema
-    # after translation, without importing the legacy H&E system instructions.
+    # Use the frozen stage schema directly. Generating the legacy schema for
+    # each envelope only to discard it is costly for large preflight plans.
     url, headers, body = adapters.payload(provider, request['model'], request['system'],
-                                         request['user'], images, params['max_tokens'])
+                                         request['user'], images, params['max_tokens'],
+                                         openai_schema=request['schema'])
     if provider=='openai':
-        body['text']['format'].update(name='he_'+request['stage'],schema=request['schema'])
+        body['text']['format']['name']='he_'+request['stage']
     target = body['generationConfig'] if provider=='gemini' else body
     for name in ('temperature','seed'):
         if params[name]!=UNKNOWN:
@@ -582,15 +583,17 @@ class _Reading:
     def init(self):
         state = self.dir/'state.json'
         if state.exists():
+            # Never replace previous reports if a checkpoint cannot be read.
+            self.resumption_error = True
             old = json.loads(state.read_text(encoding='utf-8'))
             if old['signature']!=self.identity:
-                self.resumption_error = True
                 raise ReadError('plan_changed','Use a fresh run directory for changed inputs.')
             self.started_at = old['started_at']
             if (self.dir/'result.json').exists():
                 result = json.loads((self.dir/'result.json').read_text(encoding='utf-8'))
                 if result['status']!='paused':
                     return result
+            self.resumption_error = False
         else:
             if any((self.dir/p).exists() for p in ('inflight.json','attempts.jsonl','result.json')):
                 self.resumption_error = True
@@ -607,6 +610,7 @@ class _Reading:
         self.calls = sum(len(attempts) for attempts in self.previous.values())
         inflight = self.dir/'inflight.json'
         if inflight.exists():
+            self.resumption_error = True
             pending = json.loads(inflight.read_text(encoding='utf-8'))
             ids = {x['attempt_id'] for x in self.previous[pending['report_id']]}
             if pending['attempt_id'] not in ids:
@@ -620,6 +624,7 @@ class _Reading:
                 self.previous[pending['report_id']].append(pending)
                 self.calls += 1
             inflight.unlink(missing_ok=True)
+            self.resumption_error = False
         if self.manifest.get('protocol_hash') != digest(self.protocol):
             raise ReadError('protocol_hash_mismatch')
         _check_plan(self.protocol,self.manifest,self.view,self.model)
@@ -673,6 +678,8 @@ class _Reading:
                             raise InterruptedError
                         time.sleep(.1)
                 images, packet = self.packet(request,batch)
+                if self.interrupted():
+                    raise InterruptedError
                 self.calls+=1
                 receipt = {
                     'run_id':self.dir.name, 'number':self.calls, 'attempt_id':uuid.uuid4().hex,
