@@ -47,10 +47,17 @@
      ()=>{if(guard())openProfile(frozen.protocol,frozen);},mode!=='desk'&&snapshot?.hash===frozen.hash));
    $('studies').replaceChildren(...catalog.studies.map(d=>item(d.name,(d.synthetic?'Synthetic · ':nice(d.cohort)+' · ')+new Date(d.created_at).toLocaleDateString(),
     ()=>{if(guard())return openStudy(d.id);},mode==='desk'&&study?.id===d.id)));
-   if(!catalog.studies.length)$('studies').append(hint('Freeze a protocol to create the first study.'));
+   if(!catalog.studies.length&&!catalog.unavailable_studies?.length)$('studies').append(hint('Freeze a protocol to create the first study.'));
  }
  async function refresh(){
    catalog=await ask('catalog');library();
+   const warnings=[];
+   if(catalog.registry_warning)warnings.push(catalog.registry_warning);
+   for(const {id,file} of catalog.unavailable_studies||[]){
+     warnings.push('Study '+(id||'with invalid folder name')+' is unavailable. Check '+file+' in he-research and restore it from a backup before resuming.');
+   }
+   $('recovery').replaceChildren(...warnings.map(text=>node('div',text)));
+   $('recovery').hidden=!warnings.length;
    const picker=$('enSlide');
    if(mode==='setup'&&picker){
      const id=picker.value;

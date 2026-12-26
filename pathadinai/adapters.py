@@ -121,7 +121,7 @@ async def call(provider, model, system, user, images, max_tokens, cancelled, tra
                                 'error':str(exc),'latency_s':round(time.monotonic()-start,3),'attempts':attempt+1}
                     return {'raw':text,'usage':usage,'resolved_model':resolved,'request_id':rid,'finish':finish,
                             'latency_s':round(time.monotonic()-start,3),'attempts':attempt+1}
-            except (httpx.TimeoutException,httpx.NetworkError) as exc:
+            except (httpx.TimeoutException,httpx.NetworkError,httpx.RemoteProtocolError) as exc:
                 if attempt == 3: raise ValueError(f'{provider}: network/timeout error after 4 attempts') from exc
             for _ in range(int(delay*10)):
                 if cancelled(): raise InterruptedError('Cancelled during retry delay')

@@ -54,7 +54,8 @@ def image_response(folder,manifest,fid):
     return Response(content=raw,media_type='image/png')
 
 
-def install(app, data, base, token, get_slide, open_slide, OpenInput, masks, provider_config, evict=None):
+def install(app, data, base, token, get_slide, open_slide, OpenInput, masks, provider_config, evict=None,
+            *, registered_slides, registry_warning):
     db=ResearchStore(data)
     def study_slide(sid):
         slide=get_slide(sid)
@@ -62,11 +63,7 @@ def install(app, data, base, token, get_slide, open_slide, OpenInput, masks, pro
         return slide
     q=Queue(db,study_slide,masks)
     app.state.he_store=db;app.state.he_queue=q
-    for study in db.studies():
-        sid=study['id'];s=db.state(sid)
-        if s['queue'] in ('waiting','running','preparing','pausing'):
-            s['queue']='interrupted';s['current']=None
-            db.commit(sid,s,'restart_requires_explicit_resume')
+    db.catalog(restart=True)
 
     @app.get('/protocols',response_class=HTMLResponse)
     def protocols():
@@ -75,13 +72,11 @@ def install(app, data, base, token, get_slide, open_slide, OpenInput, masks, pro
     @app.get('/api/he/catalog')
     @checked
     def catalog():
-        studies=[{k:d[k] for k in ('id','name','created_at','synthetic','cohort')} for d in db.studies()]
-        registry=read(Path(data)/'slides.json') if (Path(data)/'slides.json').is_file() else {}
-        fixtures=(db.base/'fixtures').resolve()
-        slides=[dict(id=k,name=v['name']) for k,v in registry.items() if v.get('path') and not Path(v['path']).resolve().is_relative_to(fixtures)]
+        studies,unavailable=db.catalog()
         options={'test_fixture':True} if q.test_case and q.test_transport else {}
-        return dict(**options,templates=templates(),frozen=db.profiles.all(),studies=sorted(studies,key=lambda x:x['created_at'],reverse=True),
-                    columns=COLUMNS,slides=slides,providers=provider_config(),design=he_analysis.example_design(),
+        return dict(**options,templates=templates(),frozen=db.profiles.all(),studies=studies,
+                    unavailable_studies=unavailable,registry_warning=registry_warning,
+                    columns=COLUMNS,slides=registered_slides(),providers=provider_config(),design=he_analysis.example_design(),
                     protocol_schema=ResearchProtocol.model_json_schema(),app_version=VERSION)
 
     @app.post('/api/he/protocol')

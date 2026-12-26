@@ -123,13 +123,46 @@ class ResearchStore:
     def folder(self,sid):
         return self.base/valid_id(sid,'[a-f0-9]{32}')
 
+    def study_ids(self):
+        return sorted({p.parent.name for name in ('definition.json','progress.json')
+                       for p in self.base.glob('*/'+name)})
+
     def studies(self):
-        for p in self.base.glob('*/definition.json'):
-            yield self.definition(p.parent.name)
+        # Enrollment must still check every definition for pilot/main overlap.
+        for sid in self.study_ids():
+            try:
+                definition = self.definition(sid)
+            except (OSError,ValueError,TypeError,KeyError,RecursionError) as exc:
+                raise ValueError('Restore the damaged study definition before checking cohort overlap.') from exc
+            yield definition
+
+    def catalog(self, *, restart=False):
+        """Isolate damaged records during discovery. Never reset unreadable progress."""
+        studies, unavailable = [], []
+        for sid in self.study_ids():
+            filename = 'definition.json'
+            try:
+                definition = self.definition(sid)
+                item = {k:definition[k] for k in ('id','name','created_at','synthetic','cohort')}
+                filename = 'progress.json'
+                state = self.state(sid)
+                if (not isinstance(state,dict) or
+                        any(type(state.get(k)) is not type(v) for k,v in initial_state().items())):
+                    raise ValueError('Invalid study progress')
+                if restart and state['queue'] in ('waiting','running','preparing','pausing'):
+                    state.update(queue='interrupted',current=None)
+                    self.commit(sid,state,'restart_requires_explicit_resume')
+            except (OSError,ValueError,TypeError,KeyError,RecursionError):
+                # Only expose opaque IDs and the file to restore, never clinical data or paths.
+                unavailable.append(dict(id=sid if re.fullmatch('[a-f0-9]{32}',sid) else None,file=filename))
+                continue
+            studies.append(item)
+        return sorted(studies,key=lambda x:x['created_at'],reverse=True), unavailable
 
     def definition(self,sid):
         obj=read(self.folder(sid)/'definition.json')
-        if digest(obj['definition'])!=obj['hash'] or digest(obj['definition']['snapshot']['protocol'])!=obj['definition']['snapshot']['hash']:
+        if (obj['definition']['id']!=sid or not isinstance(obj['definition']['created_at'],str)
+                or digest(obj['definition'])!=obj['hash'] or digest(obj['definition']['snapshot']['protocol'])!=obj['definition']['snapshot']['hash']):
             raise ValueError('Study definition or frozen protocol was modified.')
         return obj['definition']
 

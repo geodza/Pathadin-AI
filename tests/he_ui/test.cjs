@@ -24,6 +24,11 @@ async function localFetch(url,{headers={},body,method='GET'}={}){
  const op=body&&JSON.parse(body).action;
  const item={url,status,op,content,mime};
  api.push(item);
+ if(url==='/api/he/catalog'&&api.filter(x=>x.url===url).length===1){
+   const catalog=JSON.parse(content);
+   catalog.unavailable_studies=[{id:'b'.repeat(32),file:'progress.json'}];
+   return Response.json(catalog);
+ }
  if(![200,201].includes(status))errors.push(Error(method+' '+url+' '+content.toString().slice(0,350)));
  if(url.startsWith('/api/he/'))console.log(method,url.replace(/[0-9a-f]{24,}/g,'…'),op||'',status,content.byteLength);
  return new Response(content,{status,headers:{'content-type':mime}});
@@ -100,6 +105,8 @@ function enrolTestFixture(){
 async function exercise(){
  w=await load('/protocols');d=w.document;
  await until(()=>q('#prName'),'initial profile');
+ assert.equal(q('#recovery').hidden,false);
+ assert.match(q('#recovery').textContent,/progress\.json/);
  assert.match(q('#prName').value,/Endometrium/);
  for(const label of ['General','Classes','Imaging','Prompts','Models & runs','Review & export','General']){
    await click(byText(label,'#editorTabs'));

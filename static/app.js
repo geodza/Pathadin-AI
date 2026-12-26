@@ -82,6 +82,8 @@ function showISyntaxStatus(reader){
 }
 async function refreshConfig(){
   config=await api('/api/config');
+  $('registryRecovery').textContent=config.registry_warning||'';
+  $('registryRecovery').hidden=!config.registry_warning;
   showISyntaxStatus(config.isyntax);
   $('systemstatus').textContent=config.openslide_error?'OpenSlide unavailable. '+config.openslide_error:'OpenSlide is ready. API keys are read from .env or environment.';
   const previous=$('history').value;
@@ -313,7 +315,27 @@ action('browse',()=>openSlideFile(true));
 action('open',()=>openSlideFile());
 action('addmodel',()=>addModel());
 action('prepare',async()=>{if(!slide)return;if($('usemask').checked&&(!tissueMask?.reviewed||maskDirty))throw Error('Review the tissue mask and click Save reviewed mask first.');if(!previewPlanHash)throw Error('Preview proposed batch first.');const owner=viewer;const result=await api('/api/prepare',{field_settings:fieldSettings(),preview_plan_hash:previewPlanHash,slide_id:slide.id,organ:$('organ').value,additional_context:$('additionalcontext').value.trim(),menu:$('menu').value,target_mpp:$('magnification').value==='native'?'native':Number($('magnification').value),batch_size:Number($('batchsize').value),filter_blank:$('blank').checked,mask_revision:$('usemask').checked?tissueMask.revision:null});if(owner!==viewer)return;resetReport();job={id:result.id};await poll();});
-action('analyze',async()=>{if(job.models?.length&&$('additionalcontext').value.trim()!==(job.additional_context||'')&&!confirm('The additional information changed. Start a fresh model analysis using the prepared images? New API charges apply. Previous answers remain in exported run history.'))return;const cap=Number($('budget').value);const planned=job.estimated_calls_per_model||0;if(!Number.isInteger(cap)||cap<Math.max(1,planned)){$('budgethelp').textContent=`This slide needs ${planned} calls per model. Enter a cap of at least ${Math.max(1,planned)}; allow extra for retries.`;$('budget').scrollIntoView({block:'center'});$('budget').focus();$('budget').select();throw Error('Increase the attempt cap beside the Analyze button. No new preparation is needed.');}const models=selectedModels();if(!models.length||models.some(m=>!m.model))throw Error('Select models and enter each exact model ID.');await api(`/api/runs/${job.id}/start`,{models,max_calls:Number($('budget').value),max_output_tokens:8000,concurrency:$('parallel').checked?Number($('concurrency').value):1,reuse_completed:$('reuse').checked,additional_context:$('additionalcontext').value.trim()});await poll();});
+function requiredAttemptCap(job,models,reuse,context){
+  const planned=job.estimated_calls_per_model||0;
+  if(reuse||context!==(job.additional_context||''))return Math.max(1,planned);
+  const selected=new Set(models.map(m=>m.provider+':'+m.model));
+  const used=(job.models||[]).filter(r=>selected.has(r.key)).map(r=>r.request_attempts||0);
+  return Math.max(1,planned+Math.max(0,...used));
+}
+action('analyze',async()=>{
+  const context=$('additionalcontext').value.trim(),reuse=$('reuse').checked;
+  if(job.models?.length&&context!==(job.additional_context||'')&&!confirm('The additional information changed. Start a fresh model analysis using the prepared images? New API charges apply. Previous answers remain in exported run history.'))return;
+  const models=selectedModels();
+  if(!models.length||models.some(m=>!m.model))throw Error('Select models and enter each exact model ID.');
+  const cap=Number($('budget').value),minimum=requiredAttemptCap(job,models,reuse,context);
+  if(!Number.isInteger(cap)||cap<minimum){
+    $('budgethelp').textContent=`The selected models need a cap of at least ${minimum} attempts each, including previous attempts on repeats. Allow extra for retries.`;
+    $('budget').scrollIntoView({block:'center'});$('budget').focus();$('budget').select();
+    throw Error('Increase the attempt cap beside the Analyze button. No new preparation is needed.');
+  }
+  await api(`/api/runs/${job.id}/start`,{models,max_calls:cap,max_output_tokens:8000,concurrency:$('parallel').checked?Number($('concurrency').value):1,reuse_completed:reuse,additional_context:context});
+  await poll();
+});
 action('cancel',async()=>{await api(`/api/runs/${job.id}/cancel`,{});notice('Cancellation requested. An in-flight API request may finish and incur cost.');});
 action('home',()=>viewer?.viewport.goHome());action('zoomin',()=>viewer?.viewport.zoomBy(1.5));action('zoomout',()=>viewer?.viewport.zoomBy(1/1.5));
 for(const id of ['showgrid','showrejected','overlaystage'])$(id).addEventListener('change',drawOverlays);

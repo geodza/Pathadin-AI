@@ -37,6 +37,7 @@ const s=vm.createContext({
 });
 vm.runInContext([
   section(app,'function action(','function el('),
+  section(app,'function requiredAttemptCap(',"action('analyze'"),
   section(app,'async function poll()','function resetReport()'),
   section(app,'function drawOverlays(','function renderCards()'),
   section(app,'async function previewFields(',"action('previewarchitecture'"),
@@ -47,6 +48,11 @@ const take=url=>{
   const req=requests.shift();assert.equal(req?.url,url);return req.resolve;
 };
 (async()=>{
+  const repeat={estimated_calls_per_model:16,models:[{key:'openai:chosen',request_attempts:16},{key:'openai:other',request_attempts:70}]};
+  const selected=[{provider:'openai',model:'chosen'}];
+  assert.equal(s.requiredAttemptCap(repeat,selected,false,''),32);
+  assert.equal(s.requiredAttemptCap(repeat,selected,true,''),16);
+  assert.equal(s.requiredAttemptCap(repeat,selected,false,'new context'),16);
   const manifest={fingerprint:'abc',slide:{dimensions:[1000,200000]},tiles:[{rect:[0,0,50,50]}]};
   s.job={id:'a',manifest,status:'running'};
   let response=s.poll();

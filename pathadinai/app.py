@@ -82,7 +82,31 @@ tasks = set()
 
 registry_file = DATA/'slides.json'
 
-registry = json.loads(registry_file.read_text(encoding='utf-8')) if registry_file.exists() else {}
+REGISTRY_RECOVERY = (
+    'Cannot read slides.json. New slide registrations are paused to protect saved links. '
+    'Close Pathadin and restore slides.json from a backup in the data folder, '
+    'or rename the damaged file to start a new list. Then restart Pathadin.'
+)
+
+
+def load_registry(path):
+    try:
+        records = json.loads(path.read_text(encoding='utf-8'))
+        if not isinstance(records, dict):
+            raise ValueError('Invalid slide list')
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, ValueError, RecursionError):
+        return {}, REGISTRY_RECOVERY
+    # Keep readable entries available, but never save a partial list over the original.
+    def readable(value):
+        return isinstance(value,str) and value.strip() and '\x00' not in value
+    valid = {sid:record for sid,record in records.items() if isinstance(record,dict)
+             and readable(record.get('name')) and readable(record.get('path'))}
+    return valid, REGISTRY_RECOVERY if len(valid) != len(records) else None
+
+
+registry, registry_warning = load_registry(registry_file)
 
 
 
@@ -192,13 +216,18 @@ def is_research_fixture(entry):
     return bool(path) and Path(path).is_relative_to(DATA / 'he-research' / 'fixtures')
 
 
+def registered_slides():
+    with registry_lock:
+        return [{'id':sid,'name':v['name']} for sid,v in registry.items() if not is_research_fixture(v)]
+
+
 @app.get('/api/config')
 
 def config():
 
     return {'providers':configured(),'openslide_error':OPENSLIDE_ERROR,'isyntax':isyntax_status(),
 
-            'slides':[{'id':sid,'name':v['name']} for sid,v in list(registry.items()) if not is_research_fixture(v)],
+            'slides':registered_slides(), 'registry_warning':registry_warning,
 
             'runs':[{'id':j['id'],'organ':j['organ'],'status':j['status'],'created_at':j['created_at'],
 
@@ -234,6 +263,8 @@ def open_slide(body:OpenInput):
         if sid is not None and sid in slides:
             slides.move_to_end(sid)
             return {'id':sid,'name':registry[sid]['name'],**slides[sid].info()}
+        if sid is None and registry_warning:
+            raise HTTPException(409,registry_warning)
         try:
             slide = Slide(source, manual)
         except Exception as exc:
@@ -519,7 +550,10 @@ async def run(jid:str,body:RunInput):
 
             raise HTTPException(400,'Missing API key: '+m['provider'])
 
-    if job['estimated_calls_per_model'] > body.max_calls: raise HTTPException(400,'Request budget is smaller than the planned call count')
+    try:
+        engine.check_budget(job,models,body.max_calls,body.reuse_completed,body.additional_context)
+    except ValueError as exc:
+        raise HTTPException(400,str(exc)) from exc
 
     old = engine.jobs[jid]
 
@@ -872,6 +906,7 @@ from .local_models import register_local_models
 from .local_jobs import register_local_jobs
 
 local_library = register_local_models(app, DATA)
-register_local_jobs(app, DATA, get_slide, local_library.resolve)
+register_local_jobs(app, DATA, get_slide, local_library.resolve, registry=registry)
 from .he_api import install as install_he_protocols
-install_he_protocols(app, DATA, BASE, TOKEN, get_slide, open_slide, OpenInput, mask_store, configured)
+install_he_protocols(app, DATA, BASE, TOKEN, get_slide, open_slide, OpenInput, mask_store, configured,
+                     registered_slides=registered_slides, registry_warning=registry_warning)

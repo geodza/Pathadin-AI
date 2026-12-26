@@ -98,8 +98,33 @@ class Engine:
             job['status'],job['error'] = 'failed',str(exc)
         self.save(job)
 
+    @staticmethod
+    def check_budget(job, models, max_calls, reuse_completed, additional_context=None):
+        """Check each selected model before dispatching any work or retiring results."""
+        # set_context archives the current results and starts a fresh analysis.
+        fresh = additional_context is not None and additional_context.strip() != job.get('additional_context','')
+        previous = {} if fresh else {r['key']:r for r in job['models']}
+        for model in models:
+            key = model['provider'] + ':' + model['model']
+            result = previous.get(key, {})
+            used = result.get('request_attempts', 0)
+            planned = job['estimated_calls_per_model']
+            if reuse_completed and result.get('bundle_fingerprint') == job['manifest']['fingerprint']:
+                if result['status'] == 'complete':
+                    continue
+                saved = sum(bool(c.get('read') and c.get('request_fingerprint')) for c in result['calls'].values())
+                planned = max(0, planned - saved)
+            if used + planned > max_calls:
+                raise ValueError(f'Request budget for {key} is too small. {used} attempts already used '
+                                 f'plus {planned} planned calls require a cap of at least {used + planned}. '
+                                 'Allow extra for retries.')
+
     async def run(self,jid,models,max_calls,max_tokens,concurrency=1,reuse_completed=True,attempt_guard=None):
         job = self.jobs[jid]
+        # Direct callers may deliberately do incremental work with reuse enabled.
+        # A forced repeat must fit in full before it replaces any active report.
+        if not reuse_completed:
+            self.check_budget(job, models, max_calls, reuse_completed)
         manifest = job['manifest']
         to_hash = {k:v for k,v in manifest.items() if k != 'fingerprint'}
         if digest(to_hash) != manifest['fingerprint']:

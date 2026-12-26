@@ -179,6 +179,30 @@ class StudyTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(r.get('mae_pp')==10 for r in stats['summary']))
         with self.assertRaisesRegex(ValueError,'No pending'):self.store.begin(self.s['id'],10)
 
+    async def test_dropped_connection_completes_same_study_reading(self):
+        import httpx
+        import os
+        self.freeze()
+        sid = self.s['id']
+        sends = []
+        def respond(request):
+            sends.append(request.content)
+            if len(sends) == 1:
+                raise httpx.RemoteProtocolError('Server disconnected', request=request)
+            answer = dict(status='assessed', positive_percent=60, mean_positive_intensity=2,
+                          her2_category=None, membrane_pattern='', explanation='Test field', limitations=[])
+            content = [dict(type='output_text',text=json.dumps(answer))]
+            return httpx.Response(200,json=dict(status='completed',output=[dict(content=content)]))
+        async def caller(*args,**kwargs):
+            return await adapters.call(*args,transport=httpx.MockTransport(respond),**kwargs)
+        with patch.dict(os.environ, {'OPENAI_API_KEY':'offline-test'}), patch('pathadinai.adapters.asyncio.sleep'):
+            self.store.begin(sid,3)
+            await self.store.run(sid,1,caller)
+        calls = self.store.load(sid)['calls'].values()
+        self.assertEqual(sorted((c['status'],c['attempts']) for c in calls),[('complete',1),('complete',2)])
+        self.assertEqual(len(sends),3)
+        self.assertEqual(sends[0],sends[1])
+
     async def test_cancel_and_resume_preserve_pending_and_attempt_cap(self):
         self.freeze(2)
         with patch.object(adapters,'configured',return_value={'openai':{'configured':True}}):self.store.begin(self.s['id'],4)

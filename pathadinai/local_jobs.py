@@ -623,7 +623,7 @@ class _Runs:
                     self.active = None
 
 
-def register_local_jobs(app, data: Path, get_slide, resolve_model):
+def register_local_jobs(app, data: Path, get_slide, resolve_model, *, registry=None):
     runs = _Runs(data, get_slide, resolve_model)
     prefix = '/api/local/jobs'
 
@@ -649,13 +649,15 @@ def register_local_jobs(app, data: Path, get_slide, resolve_model):
     @app.get('/api/local/recent')
     def recent():
         # A summary can be listed without opening the slide, even if its drive is offline.
-        registry_path = Path(data)/'slides.json'
-        if not registry_path.exists():
-            return {'runs': []}
-        registry = json.loads(registry_path.read_text(encoding='utf-8'))
+        records = registry
+        if records is None:
+            registry_path = Path(data)/'slides.json'
+            if not registry_path.exists():
+                return {'runs': []}
+            records = json.loads(registry_path.read_text(encoding='utf-8'))
         items = []
         for job in runs.summaries():
-            slide = registry.get(job['slide_id'])
+            slide = records.get(job['slide_id'])
             if slide and slide.get('name'):
                 items.append(dict(id=job['id'], name=slide['name'], model=job['model_name'],
                                   scope=job['scope'], status=job['status'], created_at=job['created_at']))

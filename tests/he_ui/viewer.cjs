@@ -13,7 +13,7 @@ w.HTMLCanvasElement.prototype.getContext=()=>new Proxy({},{get:()=>()=>{}});
 w.fetch=async (url,options={})=>{
   requests.push(url);
   let result,status=200;
-  if(url==='/api/config')result={providers:{},runs:[],isyntax:{available:true,version:'1.0'}};
+  if(url==='/api/config')result={providers:{},runs:[],isyntax:{available:true,version:'1.0'},registry_warning:'Restore slides.json'};
   else if(url==='/api/he/catalog')result={templates:[],frozen:[]};
   else if(url==='/api/ihc/markers')result={markers:[{name:'ER',suggested_profile:'nuclear'}]};
   else if(url==='/api/ihc/protocol')result={label:'ER',rule:'generic'};
@@ -42,6 +42,8 @@ for(const script of d.querySelectorAll('script[src]')){
 }
 (async()=>{
   await wait(60);
+  assert.equal($('registryRecovery').hidden,false);
+  assert.equal($('registryRecovery').textContent,'Restore slides.json');
   $('path').value='a.isyntax';
   await run('openSlideFile()');await wait(25);
   assert.equal(run('slide.id'),'a');assert.equal($('regionlist').options.length,1);
