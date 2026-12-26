@@ -19,7 +19,7 @@ class Sample(Strict):
     slide_id: str
     patient_id: str = Field(min_length=1,max_length=80)
     case_id: str = Field(default='',max_length=80)
-    marker: Literal['ER','PR','Ki-67','HER2']
+    marker: Literal['Generic','ER','PR','Ki-67','HER2'] = 'Generic'
     organ: str = Field(default='',max_length=120)
     stratum: str = Field(default='',max_length=120)
     region_ids: list[str] = Field(min_length=1,max_length=40)

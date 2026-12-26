@@ -31,8 +31,7 @@ function clearIhcMarkerError(){
 }
 function readIhcMarker(){
   const input=$('ihcquickmarker'),name=input.value.trim();
-  const message=!name?'Enter the marker on this slide, for example ER, PR or HER2.':
-    /[,;，\r\n]/.test(name)?'Enter one marker for this slide. Add multiple markers under Advanced settings → Marker list.':
+  const message=/[,;，\r\n]/.test(name)?'Enter one marker for this slide. Add multiple markers under Advanced settings → Marker list.':
     [...name].length>80?'The marker name must be at most 80 characters.':null;
   if(message){input.setAttribute('aria-invalid','true');$('ihcmarkererror').textContent=message;$('ihcmarkererror').hidden=false;input.focus();throw Error(message);}
   clearIhcMarkerError();return name;
@@ -60,13 +59,14 @@ function ihcControls(){
   $('ihcstale').hidden=!ihcRun||(!ihcDirty&&!ihcRun.needs_recount&&!ihcRun.needs_full_area_preview);
   $('ihcstale').textContent=ihcRun?.needs_full_area_preview?ihcRun.full_area_note:ihcRun?.needs_recount?'Create a new preview to recount negative and positive nuclei with the updated detection. The saved result is kept.':'Settings changed. Preview a new plan before counting. Saved results keep their original settings.';
   for(const id of [...ihcSettingIds,'ihcmarkers','ihcapply'])$(id).disabled=Boolean(running||ihcBusy);
-  $('ihcscoring').disabled=Boolean(running||ihcBusy||$('ihcworkflow').value==='automatic');
+  const unnamed=!$('ihcquickmarker').value.trim();
+  $('ihcscoring').disabled=Boolean(running||ihcBusy||unnamed||$('ihcworkflow').value==='automatic');
   for(const id of ['ihcquickmarker','ihcauto','ihcmanual','ihcdrawarea'])$(id).disabled=Boolean(running||ihcBusy);
   $('ihchistory').disabled=ihcBusy;
   $('ihclayer').disabled=ihcBusy;
   for(const id of ['ihcmaskmode','ihcbrush','ihcsavemask','ihcresetmask','ihcdiscardmask'])$(id).disabled=!ihcCell||running||ihcBusy;
   if(ihcRun?.needs_recount)for(const id of ['ihcmaskmode','ihcbrush','ihcsavemask','ihcresetmask'])$(id).disabled=true;
-  for(const id of ['ihcsavepreset','ihcloadpreset'])$(id).disabled=!slide||running||ihcBusy;
+  for(const id of ['ihcsavepreset','ihcloadpreset'])$(id).disabled=!slide||unnamed||running||ihcBusy;
   $('ihcreviewnote').disabled=running;
   $('ihcmasknote').textContent=ihcDrafts.length?`${ihcDrafts.length} unsaved strokes. Save to remeasure staining and update the pooled result.`:'Brush edits affect stain-positive pixels of the selected object inside its frozen measurement compartment. Display the compartment layer to inspect the editable area.';
   const units=slide?.mpp?.every(Boolean)?'µm² for area; µm for distances':'analysis px² for area; analysis pixels for distances';
@@ -78,16 +78,17 @@ async function ihcApplyPanel(preferredMarker=null){
   // Put an explicitly typed name first: server-side case-insensitive
   // deduplication then retains this exact spelling, including Unicode names.
   const panel=preferredMarker?`${preferredMarker}, ${$('ihcmarkers').value}`:$('ihcmarkers').value;
-  const data=await api('/api/ihc/markers',{markers:panel});if(request!==ihcPanelRequest)return null;
-  if(!data.markers?.length)throw Error('Enter at least one marker in the marker list.');
+  const data=panel.trim()?await api('/api/ihc/markers',{markers:panel}):{markers:[]};
+  if(request!==ihcPanelRequest)return null;
   ihcMarkerInfo=data.markers;
-  $('ihcmarker').replaceChildren(...data.markers.map(m=>new Option(m.name,m.name)));
-  const selected=data.markers.find(m=>m.name===old)||data.markers.find(m=>m.name.toLowerCase()===old.toLowerCase())||data.markers[0];
-  $('ihcmarker').value=selected.name;$('ihcquickmarker').value=selected.name;
+  $('ihcmarker').replaceChildren(new Option('Generic measurements',''),...data.markers.map(m=>new Option(m.name,m.name)));
+  // Loading an existing panel should never assign its first marker to a new session.
+  const selected=preferredMarker===''?'':(data.markers.find(m=>m.name.toLowerCase()===old.toLowerCase())||data.markers[0])?.name||'';
+  $('ihcmarker').value=selected;$('ihcquickmarker').value=selected;
   $('ihcmarkers').value=data.markers.map(m=>m.name).join(', ');clearIhcMarkerError();
   localStorage.setItem('pathadin-ihc-markers',$('ihcmarkers').value);
   ihcProfileForMarker();ihcSettingsChanged();
-  return selected.name;
+  return selected;
 }
 function ihcProfileForMarker(){
   const m=ihcMarkerInfo.find(m=>m.name===$('ihcmarker').value);
@@ -117,7 +118,7 @@ async function ihcHistory(){
   const request=++ihcHistoryRequest,data=await api('/api/ihc/runs');
   if(request!==ihcHistoryRequest)return;
   const previous=$('ihchistory').value;
-  $('ihchistory').replaceChildren(new Option('Saved IHC results…',''),...data.map(r=>new Option(`${r.marker} · ${r.slide.name} · ${r.status} · ${r.created_at.slice(0,16)}`,r.id)));
+  $('ihchistory').replaceChildren(new Option('Saved IHC results…',''),...data.map(r=>new Option(`${r.marker||'Generic IHC'} · ${r.slide.name} · ${r.status} · ${r.created_at.slice(0,16)}`,r.id)));
   if(ihcRun)$('ihchistory').value=ihcRun.id;else $('ihchistory').value=previous;
 }
 function clearIhcField(){
@@ -134,7 +135,7 @@ function initIhcForSlide(){
   $('ihcsource').textContent=slide?`Current stained image: ${slide.name}`:'Open one stained image first';
   if(slide?.pixel_only)$('ihcunit').value='px';
   ihcProfileForMarker();
-  $('ihcstatus').textContent='Select a marker and counting area. Preview segmentation before counting the whole area.';
+  $('ihcstatus').textContent='Select the staining location and counting area. Preview segmentation before counting the whole area.';
   $('ihcsummary').replaceChildren();
   $('ihcprogress').style.width='0%';$('ihcgeometry').textContent='';
   $('ihcreviewnote').value='';$('ihcscore').value='';$('ihcexport').removeAttribute('href');
@@ -145,8 +146,8 @@ function initIhcForSlide(){
 function renderIhc(){
   if(!ihcRun){ihcControls();return;}
   const r=ihcRun,s=r.summary,total=r.plan.fields.length,n=r.completed.length;
-  $('ihcstatus').textContent=`${r.marker} · ${r.status} · ${r.hotspot?`${ihcNumber(s.counted_cells,0)} / 1,000 hotspot cells · ${n} fields saved`:`${n}/${total} fields saved · ${ihcNumber(s.counted_cells,0)} counted nuclei`}${r.error?' · '+r.error:''}`;
-  if(r.status==='running')setActivity('ihc-running',`IHC ${r.marker}: ${n}/${total} fields saved · ${ihcNumber(s.counted_cells,0)} nuclei. Open IHC for masks and results.`);
+  $('ihcstatus').textContent=`${r.marker||'Generic IHC'} · ${r.status} · ${r.hotspot?`${ihcNumber(s.counted_cells,0)} / 1,000 hotspot cells · ${n} fields saved`:`${n}/${total} fields saved · ${ihcNumber(s.counted_cells,0)} counted nuclei`}${r.error?' · '+r.error:''}`;
+  if(r.status==='running')setActivity('ihc-running',`IHC ${r.marker||'Generic IHC'}: ${n}/${total} fields saved · ${ihcNumber(s.counted_cells,0)} nuclei. Open IHC for masks and results.`);
   $('ihcprogress').style.width=`${r.hotspot?Math.min(100,s.counted_cells/10):100*n/Math.max(1,total)}%`;
   const g=r.plan.geometry;
   $('ihcgeometry').textContent=`Counting resolution: ${g.effective_mpp?g.effective_mpp.map(v=>ihcNumber(v,4)).join(' × ')+' µm/px':'native pixels; uncalibrated'}. Core: ${g.core_size.join(' × ')} source px.${g.subdivided?' Large fields are subdivided at the same resolution.':''} Context halo surrounds each core; only nuclei centred inside its core and ROI contribute.`;
@@ -275,8 +276,8 @@ action('ihcpreview',async()=>{
   ihcBusy=true;ihcControls();
   try{
     const marker=typeof prepareIhcWorkflow==='function'?await prepareIhcWorkflow():readIhcMarker();
-    if(!marker)throw Error('The marker changed while loading. Preview the selected marker again.');
-    const body={slide_id:sid,markers:$('ihcmarkers').value,marker,custom_profile_confirmed:$('ihccustom').checked,settings:ihcSettings()};
+    if(marker===null)throw Error('The marker changed while loading. Preview the selected marker again.');
+    const body={slide_id:sid,markers:marker?$('ihcmarkers').value:'',marker,custom_profile_confirmed:$('ihccustom').checked,settings:ihcSettings()};
     const data=await api('/api/ihc/preview',body);
     if(slide?.id!==sid){await ihcHistory();return;}
     clearIhcField();ihcRun=data;ihcDirty=false;renderIhc();drawOverlays();
@@ -304,18 +305,22 @@ $('ihchistory').addEventListener('change',async()=>{
     $('ihchistory').value=saved.id;
     ihcRun=saved;ihcDirty=false;clearTimeout(ihcTimer);
     drawOverlays();
-    $('ihcmarkers').value=saved.panel.map(m=>m.name).join(', ');await ihcApplyPanel();$('ihcmarker').value=saved.marker;
+    if(saved.marker){
+      $('ihcmarkers').value=saved.panel.map(m=>m.name).join(', ');await ihcApplyPanel();
+    }
+    $('ihcmarker').value=saved.marker;
     const s=saved.settings;
-    applyIhcSettings(s,true);$('ihcquickmarker').value=saved.marker;
+    applyIhcSettings(s,true);$('ihcquickmarker').value=$('ihcmarker').value;
+    if(!saved.marker)await updateIhcProtocol();
     await ihcRefreshRegions();$('ihcregion').value=s.region_id||'';ihcDirty=false;renderIhc();
     if(saved.completed.length)await showIhcField(saved.completed.includes(saved.plan.preview_index)?saved.plan.preview_index:saved.completed[0]);
     if(saved.status==='running')await pollIhc();
     });
   }catch(e){$('ihchistory').value=ihcRun?.id||'';notice(e.message);}
 });
-$('ihcmarkers').value=localStorage.getItem('pathadin-ihc-markers')||'ER, PR, HER2';
+$('ihcmarkers').value=localStorage.getItem('pathadin-ihc-markers')||'';
 const ihcInitialMarkerRequest=ihcPanelRequest;
-api('/api/ihc/presets').then(p=>{ihcPresets=p;if(ihcPanelRequest===ihcInitialMarkerRequest)return ihcApplyPanel();}).catch(e=>notice(e.message));ihcHistory().catch(e=>notice(e.message));ihcControls();
+api('/api/ihc/presets').then(p=>{ihcPresets=p;if(ihcPanelRequest===ihcInitialMarkerRequest)return ihcApplyPanel('');}).catch(e=>notice(e.message));ihcHistory().catch(e=>notice(e.message));ihcControls();
 
 action('ihcsavepreset',async()=>{if(!slide)throw Error('Open a slide first');const name=typeof syncIhcMarker==='function'?await syncIhcMarker():readIhcMarker();if(!name)throw Error('The marker changed while loading. Try again.');await api('/api/ihc/presets',{marker:name,settings:ihcSettings(),morphology_units:ihcCurrentUnits()});ihcPresets=await api('/api/ihc/presets');notice(`Saved settings for ${name}. Counting-area selection and HER2 context must be confirmed on each slide.`);});
 action('ihcloadpreset',async()=>{const name=typeof syncIhcMarker==='function'?await syncIhcMarker():readIhcMarker();if(!name)throw Error('The marker changed while loading. Try again.');ihcPresets=await api('/api/ihc/presets');const preset=Object.values(ihcPresets).find(p=>p.marker.toLowerCase()===name.toLowerCase());if(!preset)throw Error('No saved settings for this marker yet');if(!slide||preset.morphology_units!==ihcCurrentUnits())throw Error('The preset uses different or unspecified morphology units. Calibrate the image or configure and save a matching preset.');applyIhcSettings(preset.settings);$('ihccustom').checked=true;ihcSettingsChanged();});

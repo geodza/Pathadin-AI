@@ -344,6 +344,6 @@
  safe(async()=>{
    await refresh();const chosen=args.get('profile'),f=catalog.frozen.find(v=>v.hash===chosen);
    if(args.get('study'))await openStudy(args.get('study'));
-   else openProfile(f?.protocol||catalog.templates.find(t=>t.id===chosen)||catalog.templates[0],f);
+   else openProfile(f?.protocol||catalog.templates.find(t=>t.id===chosen)||catalog.templates.find(t=>t.id==='custom_he')||catalog.templates[0],f);
  })();
 })();

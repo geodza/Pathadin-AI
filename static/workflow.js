@@ -77,7 +77,15 @@ function updateIhcMode(dirty=true){
   if(dirty)ihcSettingsChanged();else ihcControls();
 }
 async function updateIhcProtocol(){
-  const request=++ihcProtocolRequest,marker=$('ihcquickmarker').value.trim();if(!marker)return;
+  const request=++ihcProtocolRequest,marker=$('ihcquickmarker').value.trim();
+  if(!marker){
+    // Keep the user's compartment and area when clearing a previously named marker.
+    $('ihcmarker').value='';$('ihcscoring').value='generic';$('ihcbreastconfirm').checked=false;
+    $('ihcprotocoltitle').textContent='Generic measurements';
+    $('ihcprotocolnote').textContent='Measure DAB staining in the selected compartment. Enter a marker only if you want to label the result or use a marker preset.';
+    $('ihcprotocolsource').hidden=true;$('ihcprotocolsource').href='#';
+    ihcControls();return;
+  }
   const p=await api('/api/ihc/protocol',{marker,organ:$('organ').value.trim()});
   if(request!==ihcProtocolRequest)return;
   $('ihcprotocoltitle').textContent=$('ihcworkflow').value==='automatic'?p.label:'Manual · selected area';
@@ -92,7 +100,7 @@ async function updateIhcProtocol(){
 }
 async function syncIhcMarker(){
   let marker=readIhcMarker();
-  if(marker!==$('ihcmarker').value){
+  if(marker&&marker!==$('ihcmarker').value){
     marker=await ihcApplyPanel(marker);if(!marker)return null;
   }
   $('ihcquickmarker').value=marker;
@@ -121,7 +129,7 @@ for(const [id,mode]of [['ihcauto','automatic'],['ihcmanual','manual']])$(id).onc
   updateIhcProtocol().catch(e=>notice(e.message));
 };
 $('ihcquickmarker').addEventListener('change',()=>syncIhcMarker().catch(e=>notice(e.message)));
-$('ihcquickmarker').addEventListener('input',()=>{++ihcPanelRequest;++ihcProtocolRequest;clearIhcMarkerError();ihcSettingsChanged();});
+$('ihcquickmarker').addEventListener('input',()=>{++ihcPanelRequest;++ihcProtocolRequest;clearIhcMarkerError();if(!$('ihcquickmarker').value.trim())updateIhcProtocol();ihcSettingsChanged();});
 $('organ').addEventListener('change',()=>{if(workflowMode==='ihc'){ihcSettingsChanged();$('ihcbreastconfirm').checked=false;updateIhcProtocol().catch(e=>notice(e.message));}});
 $('ihcmarker').addEventListener('change',()=>{$('ihcquickmarker').value=$('ihcmarker').value;updateIhcProtocol().catch(e=>notice(e.message));});
 $('ihcdrawarea').onclick=()=>{setIhcView('slide');$('regionpanel').open=true;$('regionkind').value=$('ihcscoring').value==='generic'?'hotspot':'tumour';$('regionname').value='IHC counting area';$('regiondraw').click();$('slideview').scrollIntoView({block:'start',behavior:'smooth'});};

@@ -15,7 +15,7 @@ function apiErrorMessage(detail,fallback='The request could not be completed.'){
     const labels={marker:'Marker on this slide',markers:'Marker list',organ:'Organ',slide_id:'Slide'};
     const messages=detail.map(error=>{
       const name=error.loc?.at(-1);
-      if(name==='marker'&&['missing','string_too_short'].includes(error.type))return 'Enter the marker on this slide, for example ER, PR or HER2.';
+      if(name==='marker'&&['missing','string_too_short'].includes(error.type))return 'Enter the marker on this slide to use this preset.';
       const field=labels[name]||(typeof name==='string'?name.replaceAll('_',' '):'Input');
       return `${field}: ${error.msg||'Please check this value.'}`;
     });

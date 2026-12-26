@@ -107,6 +107,8 @@ async function exercise(){
  await until(()=>q('#prName'),'initial profile');
  assert.equal(q('#recovery').hidden,false);
  assert.match(q('#recovery').textContent,/progress\.json/);
+ assert.equal(q('#prName').value,'Custom H&E');
+ await click(all('#profiles button').find(b=>/Endometrium/.test(b.textContent)));
  assert.match(q('#prName').value,/Endometrium/);
  for(const label of ['General','Classes','Imaging','Prompts','Models & runs','Review & export','General']){
    await click(byText(label,'#editorTabs'));

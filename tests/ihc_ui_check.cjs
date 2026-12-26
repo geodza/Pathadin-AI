@@ -54,9 +54,15 @@ const context={console,Promise,Map,Set,Error,Number,Boolean,String,Array,Math,cl
 vm.createContext(context);vm.runInContext(code,context);
 (async()=>{
   await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(nodes.get('ihcmarker').value,'ER');
+  assert.equal(nodes.get('ihcmarker').value,'');
+  assert.equal(nodes.get('ihcquickmarker').value,'');
+  assert.equal(nodes.get('ihcmarkers').value,'');
+  assert.equal(nodes.get('ihcscoring').value,'generic');
   assert.equal(nodes.get('ihcstart').disabled,true);
   const s=vm.runInContext('ihcSettings()',context);assert.equal(s.resolution,'native');assert.equal(s.field_size,1000);
+  nodes.get('ihcmarkers').value='ER, PR, HER2';await vm.runInContext("ihcApplyPanel('')",context);
+  assert.equal(nodes.get('ihcmarkers').value,'ER, PR, HER2');
+  assert.equal(nodes.get('ihcquickmarker').value,'','Loading an existing panel must not assign a marker');
   nodes.get('ihcmarker').value='HER2';vm.runInContext('ihcProfileForMarker()',context);
   assert.equal(nodes.get('ihcprofile').value,'membrane');assert.equal(nodes.get('ihcringsettings').hidden,false);
   assert.equal(nodes.get('ihcscoring').value,'her2_breast');assert.equal(nodes.get('ihcbreastconfirm').checked,false);
@@ -132,7 +138,22 @@ vm.createContext(context);vm.runInContext(code,context);
   nodes.get('ihcmarkers').value='CD3, CD20';await vm.runInContext('ihcApplyPanel()',context);
   assert.equal(nodes.get('ihcquickmarker').value,'CD3');
   assert.equal(nodes.get('ihcmarker').value,'CD3');
-  for(const typed of ['', '   ', 'ER, PR', 'ER，PR', 'ER\nPR']){
+  // An unnamed slide still uses the selected measurement compartment, even
+  // after a marker-specific rule had been active in the previous preview.
+  for(const [typed,profile] of [['','membrane'],['   ','cytoplasmic']]){
+    nodes.get('ihcscoring').value='her2_breast';nodes.get('ihcbreastconfirm').checked=true;
+    nodes.get('ihcprofile').value=profile;nodes.get('organ').value='Breast';
+    nodes.get('ihcquickmarker').value=typed;nodes.get('ihcquickmarker').listeners.input();
+    assert.equal(nodes.get('ihcbreastwrap').hidden,true);
+    await assert.rejects(nodes.get('ihcpreview').handler,/PREVIEW_CAPTURED/);
+    const body=previewBodies.at(-1);
+    assert.equal(body.marker,'');assert.equal(body.markers,'');
+    assert.equal(body.settings.scoring,'generic');assert.equal(body.settings.profile,profile);
+    assert.equal(body.settings.protocol_context_confirmed,false);assert.equal(body.custom_profile_confirmed,true);
+    assert.equal(nodes.get('ihcquickmarker').value,'');assert.equal(nodes.get('ihcmarker').value,'');
+    assert.equal(nodes.get('ihcmarkers').value,'CD3, CD20','Keep named markers separate from unnamed previews');
+  }
+  for(const typed of ['ER, PR', 'ER，PR', 'ER\nPR']){
     nodes.get('ihcquickmarker').value=typed;const before=apiCalls.length;
     await assert.rejects(nodes.get('ihcpreview').handler,/Enter (the|one) marker/);
     assert.equal(apiCalls.length,before,'Invalid names must never reach the API');

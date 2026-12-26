@@ -31,9 +31,10 @@ class Panel(BaseModel):
     markers: str = Field(min_length=1, max_length=2400)
 
 
-class Create(Panel):
+class Create(BaseModel):
     slide_id: str
-    marker: str = Field(min_length=1, max_length=80)
+    marker: str = Field(default='', max_length=80)
+    markers: str = Field(default='', max_length=2400)
     custom_profile_confirmed: bool = False
     settings: ihc.Settings = Field(default_factory=ihc.Settings)
 
@@ -429,12 +430,15 @@ def install(app, DATA, get_slide, mask_store, start):
         rid = None
         try:
             ihc.dependencies()
-            names = ihc.markers(body.markers)
-            chosen = next((m for m in names if m['name'] == body.marker.strip()), None)
-            if not chosen:
+            marker = body.marker.strip()
+            names = ihc.markers(body.markers or marker) if marker else []
+            chosen = next((m for m in names if m['name'] == marker), None)
+            if marker and not chosen:
                 raise ValueError('Select one marker from the panel for this stained slide')
+            if not marker and body.settings.scoring != 'generic':
+                raise ValueError('Choose generic measurements when no marker is specified.')
             from .ihc_workflow import protocol, overview_search
-            selected_protocol = protocol(chosen['name'], body.settings.organ)
+            selected_protocol = protocol(marker, body.settings.organ)
             # All new plans count the full chosen area, even if an older client
             # or saved marker preset submits the retired hotspot option.
             body.settings.sampling = 'all'
@@ -443,10 +447,10 @@ def install(app, DATA, get_slide, mask_store, start):
                 if selected_protocol['rule'].startswith('her2_'):updates['profile'] = 'membrane'
                 elif selected_protocol['rule'] != 'generic':updates['profile'] = 'nuclear'
                 body.settings = ihc.Settings(**dict(body.settings.model_dump(), **updates))
-            if body.settings.scoring not in {'generic', 'her2_breast'} and body.settings.scoring != protocol(chosen['name'], 'Breast')['rule']:
+            if body.settings.scoring not in {'generic', 'her2_breast'} and body.settings.scoring != protocol(marker, 'Breast')['rule']:
                 raise ValueError('This scoring rule does not match the selected marker. Choose generic measurements or the appropriate marker rule.')
             if body.settings.profile == 'her2':raise ValueError('Use the membrane compartment and separate HER2 scoring option for new runs')
-            if chosen['suggested_profile'] != body.settings.profile and not body.custom_profile_confirmed:
+            if chosen and chosen['suggested_profile'] != body.settings.profile and not body.custom_profile_confirmed:
                 raise ValueError('Confirm the selected DAB compartment for this marker; names do not determine its staining protocol')
             slide = get_slide(body.slide_id)
             region_path = Path(DATA)/'regions'/body.slide_id/'latest.json'
@@ -471,7 +475,7 @@ def install(app, DATA, get_slide, mask_store, start):
             p = ihc.plan(slide, body.settings, regions['regions'], planning_mask)
             # Do not copy the private reference diagnosis into an IHC run.
             frozen = {'algorithm': ihc.ALGORITHM, 'slide_id': body.slide_id, 'slide': dict(slide.info(), name=Path(slide.path).name), 'panel': names,
-                      'marker': chosen['name'], 'settings': body.settings.model_dump(), 'plan': p,
+                      'marker': marker, 'settings': body.settings.model_dump(), 'plan': p,
                       'regions': regions['regions'], 'region_revision': regions['revision'],
                       'tissue_mask': tissue.metadata if tissue else None, 'hotspot': hotspot,
                       'protocol': selected_protocol if body.settings.workflow_mode == 'automatic' else {'rule': body.settings.scoring, 'label': 'Manual area and settings'}}

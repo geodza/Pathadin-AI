@@ -18,7 +18,7 @@ from .fields import render, output_size
 from .protocol import canonical, digest, same_reader, slide_provenance
 from .regions import measurements
 from .slide import png
-from .study_protocol import (VERSION, SYSTEM, HER2_RUBRIC, Settings, Freeze, Annotation,
+from .study_protocol import (VERSION, SYSTEM, GENERIC_SYSTEM, HER2_RUBRIC, Settings, Freeze, Annotation,
                              Prediction, annotation_summary, validate_prediction)
 
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -235,6 +235,14 @@ class StudyStore:
             s['protocol_snapshot']=dict(version=VERSION,system=SYSTEM,her2_rubric=HER2_RUBRIC,
                                        response_schema=Prediction.model_json_schema(),
                                        transport='Provider defaults; OpenAI image detail high, store false. No temperature/seed override. Provider image preprocessing may differ.')
+            # Freeze every prompt used in this experiment without changing existing snapshots.
+            methods = {f['marker'] for f in active(s)}
+            if methods == {'Generic'}:
+                s['protocol_snapshot'].update(system=GENERIC_SYSTEM,her2_rubric='')
+            elif 'Generic' in methods:
+                s['protocol_snapshot']['generic_system']=GENERIC_SYSTEM
+                if 'HER2' not in methods:
+                    s['protocol_snapshot']['her2_rubric']=''
             s['fingerprint']=digest(frozen_manifest(s))
             for mi,model in enumerate(experiment['models']):
                 for f in active(s):
@@ -355,7 +363,8 @@ class StudyStore:
                     physical_um=f['physical_um'],output_mpp=f['output_mpp'],
                     instructions=s['settings']['instructions'],
                     her2_rubric=s['protocol_snapshot']['her2_rubric'] if f['marker']=='HER2' else None,
-                    her2_zero_plus=s['settings']['her2_zero_plus'],response_schema=s['protocol_snapshot']['response_schema'])
+                    her2_zero_plus=False if f['marker']=='Generic' else s['settings']['her2_zero_plus'],
+                    response_schema=s['protocol_snapshot']['response_schema'])
 
     def begin(self,sid,cap):
         with self.lock:
@@ -399,7 +408,8 @@ class StudyStore:
                             current['launch']['attempts']+=1;current['calls'][key]['attempts']+=1;self.save(current)
                     try:
                         data=self._image(s,f);user=canonical(self.task(s,f))
-                        system=s['protocol_snapshot']['system']
+                        snapshot=s['protocol_snapshot']
+                        system=snapshot.get('generic_system',snapshot['system']) if f['marker']=='Generic' else snapshot['system']
                         result=await caller(m['provider'],m['model'],system,user,[('field',data)],
                             s['experiment']['max_output_tokens'],lambda:sid in self.cancelled,on_attempt=attempt)
                         c.update(result);c['input_sha256']=f['sha256'];c['prompt_sha256']=digest([system,user])

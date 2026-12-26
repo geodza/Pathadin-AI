@@ -160,6 +160,48 @@ class StudyTests(unittest.IsolatedAsyncioTestCase):
         self.store.import_readings(self.s['id'],r['key'],p)
         self.assertTrue(self.store.load(self.s['id'])['annotations'][r['id']][fid]['locked'])
 
+    async def test_generic_and_mixed_studies_freeze_distinct_prompts_and_compare_percentages(self):
+        from pathadinai.study_api import Sample
+        from pathadinai.study_protocol import GENERIC_SYSTEM, SYSTEM
+        body = {k:v for k,v in self.body.items() if k!='marker'}
+        body.update(slide_id='anonymous',patient_id='private-id',count=1)
+        generic = Sample.model_validate(body).model_dump()
+        self.assertEqual(generic['marker'],'Generic')
+        for mixed in (False,True):
+            with self.subTest(mixed=mixed):
+                sid = self.store.create(dict(self.cfg,instructions='Count all eligible nuclei.'))['id']
+                self.s = self.store.add_source(sid,self.slide,generic,self.regions)
+                if mixed:
+                    self.s = self.store.add_source(sid,self.slide,self.body,self.regions)
+                self.freeze()
+                if not mixed:
+                    self.assertEqual(self.s['protocol_snapshot']['system'],GENERIC_SYSTEM)
+                self.assertEqual(self.s['protocol_snapshot']['her2_rubric'],'')
+                self.reference()
+                self.store.lock_reference(sid)
+                prompts = {}
+                async def caller(provider,model,system,user,images,max_tokens,cancelled,**kw):
+                    kw['on_attempt']()
+                    task=json.loads(user)
+                    prompts[task['marker']]=system
+                    self.assertNotIn('private-id',user)
+                    self.assertIsNone(task['her2_rubric'])
+                    self.assertEqual(task['instructions'],'Count all eligible nuclei.')
+                    intensity=2 if task['marker']=='ER' else None
+                    return dict(raw=json.dumps(dict(status='assessed',positive_percent=60,
+                        mean_positive_intensity=intensity,her2_category=None,membrane_pattern='',
+                        explanation='Visible staining',limitations=[])))
+                with patch.object(adapters,'configured',return_value={'openai':{'configured':True}}):
+                    self.store.begin(sid,10)
+                await self.store.run(sid,1,caller)
+                self.assertEqual(prompts['Generic'],GENERIC_SYSTEM)
+                if mixed:
+                    self.assertEqual(prompts['ER'],SYSTEM)
+                rows = evaluate(self.store.load(sid))['summary']
+                group = next(r for r in rows if r['marker']=='Generic')
+                self.assertEqual(group['mae_pp'],10)
+                self.assertEqual(group['intensity_valid_pairs'],0)
+
     async def test_independent_model_repeats_no_labels_no_synthesis_preserves_bad_response(self):
         self.freeze(2);seen=[]
         async def caller(provider,model,system,user,images,max_tokens,cancelled,**kw):

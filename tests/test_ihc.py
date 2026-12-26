@@ -146,6 +146,22 @@ class IHCApiTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         return r.json()
 
+    def test_marker_optional_generic_measurements(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image,_ = fixture()
+            path = Path(tmp)/'generic.png'
+            image.save(path)
+            sid = self.post('/api/slides', {'path':str(path),'manual_mpp':[.5,.5]})['id']
+            settings = dict(scope='whole',field_unit='px',field_size=128,organ='Breast')
+            for profile in ('nuclear','membrane','cytoplasmic'):
+                data = dict(slide_id=sid,settings=dict(settings,profile=profile,workflow_mode='automatic'))
+                run = self.post('/api/ihc/preview',data)
+                self.assertEqual((run['marker'],run['panel']),('',[]))
+                self.assertEqual(run['settings']['scoring'],'generic')
+                self.assertEqual(run['settings']['profile'],profile)
+            data['settings'].update(scoring='her2_breast',profile='membrane',workflow_mode='manual')
+            self.assertEqual(self.client.post('/api/ihc/preview',json=data,headers=self.headers).status_code,400)
+
     def test_preview_resume_correction_and_portable_export(self):
         with tempfile.TemporaryDirectory() as tmp:
             image, _ = fixture();path = Path(tmp)/'ihc-fixture.png';image.save(path)
