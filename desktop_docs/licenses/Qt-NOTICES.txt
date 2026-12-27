@@ -1,0 +1,43 @@
+Qt for Python and Qt 6.10.2
+==========================
+
+This desktop preview uses Qt, PySide6 and Shiboken6.
+Copyright (C) The Qt Company Ltd. and other contributors.
+
+The preview loads unmodified shared libraries from the Windows x64
+PySide6-Essentials and shiboken6 6.10.2 wheels. The Qt components in
+this preview are distributed under the GNU Lesser General Public
+License, version 3. See LGPL-3.0.txt and the accompanying GPL-3.0.txt
+in this directory. The libraries are provided without warranty.
+
+The shared libraries and Python extension modules reside under
+runtime\Lib\site-packages\PySide6 and runtime\Lib\site-packages\shiboken6.
+Qt plugins and translations are under PySide6\plugins and
+PySide6\translations. Package metadata is in the corresponding
+*.dist-info directories. Compatible modified libraries can replace the
+shared libraries in a copy of this folder while the preview is closed.
+Modification for your own use and reverse engineering for debugging such
+modifications are permitted.
+
+Corresponding source archives
+-----------------------------
+
+PySide6 and Shiboken6
+https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.10.2-src/pyside-setup-everywhere-src-6.10.2.zip
+
+Qt Core, GUI, Widgets, Windows and offscreen platform plugins,
+ICO and JPEG image plugins
+https://download.qt.io/official_releases/qt/6.10/6.10.2/submodules/qtbase-everywhere-src-6.10.2.zip
+
+Qt SVG and SVG icon engine
+https://download.qt.io/official_releases/qt/6.10/6.10.2/submodules/qtsvg-everywhere-src-6.10.2.zip
+
+Qt translations
+https://download.qt.io/official_releases/qt/6.10/6.10.2/submodules/qttranslations-everywhere-src-6.10.2.zip
+
+Qt third-party attributions
+https://doc.qt.io/qt-6.10/licenses-used-in-qt.html
+
+GNU license texts
+https://www.gnu.org/licenses/lgpl-3.0.html
+https://www.gnu.org/licenses/gpl-3.0.html

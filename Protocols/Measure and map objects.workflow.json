@@ -1,0 +1,89 @@
+{
+  "format": "pathadin-workflow/1",
+  "mode": "workflow",
+  "name": "Measure and map objects",
+  "steps": [
+    {
+      "format": "pathadin-analysis/1",
+      "name": "Quality review",
+      "target": "Objects",
+      "mode": "quality",
+      "scope": "selection",
+      "label": "",
+      "channel": "dark",
+      "threshold": 128,
+      "min_size": 20,
+      "classes": [],
+      "measure": [
+        "Count",
+        "Density",
+        "Area",
+        "Intensity",
+        "Distance"
+      ],
+      "output": "heatmap",
+      "models": [],
+      "source": "",
+      "reference": "",
+      "radius": 50.0,
+      "edge": 1536,
+      "study": ""
+    },
+    {
+      "format": "pathadin-analysis/1",
+      "name": "Object segmentation",
+      "target": "Objects",
+      "mode": "segment",
+      "scope": "selection",
+      "label": "",
+      "channel": "dark",
+      "threshold": 128,
+      "min_size": 20,
+      "classes": [],
+      "measure": [
+        "Count",
+        "Density",
+        "Area",
+        "Intensity",
+        "Distance"
+      ],
+      "output": "overlay",
+      "models": [],
+      "source": "",
+      "reference": "",
+      "radius": 50.0,
+      "edge": 1536,
+      "study": ""
+    },
+    {
+      "format": "pathadin-analysis/1",
+      "name": "Neighbour distances",
+      "target": "Objects",
+      "mode": "spatial",
+      "scope": "selection",
+      "label": "",
+      "channel": "dark",
+      "threshold": 128,
+      "min_size": 20,
+      "classes": [],
+      "measure": [
+        "Count",
+        "Density",
+        "Area",
+        "Intensity",
+        "Distance"
+      ],
+      "output": "heatmap",
+      "models": [],
+      "source": "2",
+      "reference": "",
+      "radius": 50.0,
+      "edge": 1536,
+      "study": ""
+    }
+  ],
+  "scope": "selection",
+  "label": "",
+  "study": "",
+  "output": "report"
+}

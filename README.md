@@ -1,6 +1,18 @@
 # Pathadin AI
 
-**Whole-slide image analysis for pathology research** · Version 5.2.1
+**Whole-slide image analysis for pathology research**
+
+## Pathadin Workspace 0.3 · Native desktop preview
+
+Open a slide in a native Qt window, mark tissue, build reusable analysis workflows and run local ONNX models. The desktop preview includes Philips iSyntax viewing, guided mask editing, binary segmentation training, linked slide comparisons and eight interface languages. It runs offline after dependencies are installed. No slides or trained models are bundled.
+
+[Run the desktop app from source](DESKTOP.md) · [User guide](desktop_docs/README.md) · [Eesti](desktop_docs/Start-ET.md) · [Русский](desktop_docs/Start-RU.md) · [Verification](desktop_docs/Verification.md)
+
+![Local model predictions on a public example iSyntax slide](desktop_docs/Prediction.png)
+
+Windows x64 is the tested desktop platform. The [macOS build instructions](mac/README.md) are experimental. Keep existing 5.2.1 studies in the original application. The [feature map](desktop_docs/Feature-map.md) covers workflows still being migrated. This preview is for research use only.
+
+## Pathadin AI 5.2.1 · Original application
 
 Open a digital slide, mark the tissue of interest, run a local detector and review its predictions at the original slide coordinates. Pathadin uses a Python service on your computer and a browser-based viewer.
 

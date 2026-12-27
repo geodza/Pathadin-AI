@@ -1,0 +1,26 @@
+{
+  "format": "pathadin-analysis/1",
+  "name": "Region area",
+  "target": "Objects",
+  "mode": "geometry",
+  "scope": "all",
+  "label": "",
+  "channel": "dark",
+  "threshold": 128,
+  "min_size": 20,
+  "classes": [],
+  "measure": [
+    "Count",
+    "Density",
+    "Area",
+    "Intensity",
+    "Distance"
+  ],
+  "output": "report",
+  "models": [],
+  "source": "",
+  "reference": "",
+  "radius": 50.0,
+  "edge": 1536,
+  "study": ""
+}

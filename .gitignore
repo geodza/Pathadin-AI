@@ -56,3 +56,6 @@ Thumbs.db
 *.png
 *.bmp
 *.webp
+*.pathadin.json
+*.pathadin.json.*
+desktop_setup/Output/

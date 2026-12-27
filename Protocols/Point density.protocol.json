@@ -1,0 +1,26 @@
+{
+  "format": "pathadin-analysis/1",
+  "name": "Point density",
+  "target": "Objects",
+  "mode": "manual",
+  "scope": "selection",
+  "label": "",
+  "channel": "dark",
+  "threshold": 128,
+  "min_size": 20,
+  "classes": [],
+  "measure": [
+    "Count",
+    "Density",
+    "Area",
+    "Intensity",
+    "Distance"
+  ],
+  "output": "heatmap",
+  "models": [],
+  "source": "",
+  "reference": "",
+  "radius": 50.0,
+  "edge": 1536,
+  "study": ""
+}

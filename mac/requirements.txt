@@ -1,0 +1,12 @@
+# Local wheelhouse for the native desktop and its measurement engines.
+PySide6-Essentials>=6.8,<7
+pillow>=11,<13
+numpy>=2,<3
+scipy>=1.14,<2
+scikit-image>=0.25,<0.27
+pydantic>=2.10,<3
+fastapi>=0.115,<1
+httpx>=0.27,<1
+python-multipart>=0.0.20
+tifffile>=2024.1
+PyYAML>=6,<7

@@ -1,0 +1,39 @@
+{
+  "format": "pathadin-analysis/1",
+  "name": "Colour measurement",
+  "target": "Objects",
+  "mode": "threshold",
+  "scope": "selection",
+  "label": "",
+  "channel": "dark",
+  "threshold": 128,
+  "min_size": 20,
+  "classes": [
+    [
+      150,
+      "Low"
+    ],
+    [
+      200,
+      "Medium"
+    ],
+    [
+      255,
+      "High"
+    ]
+  ],
+  "measure": [
+    "Count",
+    "Density",
+    "Area",
+    "Intensity",
+    "Distance"
+  ],
+  "output": "overlay",
+  "models": [],
+  "source": "",
+  "reference": "",
+  "radius": 50.0,
+  "edge": 1536,
+  "study": ""
+}
