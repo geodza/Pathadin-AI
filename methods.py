@@ -357,7 +357,10 @@ def validate_model_result(item):
         require(manifest["id"] == identity(manifest))
         require(isinstance(labels, list) and 1 <= len(labels) <= 128 and
                 all(isinstance(v, str) and v for v in labels) and len(set(labels)) == len(labels))
-        require(metrics["Classes"] == len(labels))
+        if "detection_filter" in details:
+            require(fmt in ("xyxy", "yolo", "softctm"))
+        else:
+            require(metrics["Classes"] == len(labels))
         if "palette" in details:
             palette=details["palette"]
             require(fmt in DENSE and isinstance(palette,list) and len(palette)==len(labels)
@@ -414,6 +417,9 @@ def validate_model_result(item):
                 require(type(index) is int and 0 <= index < len(labels))
                 counts[labels[index]] += 1
             require(counts == details["counts"])
+            if "detection_filter" in details:
+                from large_job import validate_filter
+                validate_filter(item)
     except (TypeError, KeyError, AttributeError, OSError, IndexError, OverflowError, ZeroDivisionError,
             Image.DecompressionBombError, SyntaxError) as exc:
         raise ValueError("Invalid saved model result.") from exc

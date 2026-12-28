@@ -59,3 +59,5 @@ Thumbs.db
 *.pathadin.json
 *.pathadin.json.*
 desktop_setup/Output/
+ready_models/
+*.pathadin-model.zip

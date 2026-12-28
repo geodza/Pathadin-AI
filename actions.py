@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from offline import local_path
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal, QTimer
 from PySide6.QtWidgets import (QApplication,QDialog,QDialogButtonBox,QDoubleSpinBox,QFileDialog,
     QFormLayout,QInputDialog,QLineEdit,QMessageBox,QPlainTextEdit,QVBoxLayout)
 from pathadinai.sources import EXTENSIONS, path_key
@@ -383,6 +383,13 @@ class Actions:
         if self.pages.currentIndex()==2:
             self.page(2)
         self.notify(self.t('Result')+'  ·  '+result['region_name'])
+        if result is self.result and result['method']=='model' and result['details'].get('detection_filter'):
+            def focus_counts():
+                if self.result is result and self.pages.currentIndex()==0:
+                    self.scroll.ensureWidgetVisible(self.runbtn, 0, 20)
+                    bar=self.scroll.verticalScrollBar()
+                    bar.setValue(min(bar.maximum(),self.runbtn.y()-12))
+            QTimer.singleShot(60,focus_counts)
 
     def study(self):
         if not self.region:

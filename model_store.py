@@ -17,6 +17,7 @@ import tempfile
 import zipfile
 
 from offline import data_root, local_path
+import ready_models
 
 
 DENSE = ("classification", "segmentation")
@@ -25,6 +26,7 @@ _MAX_RECIPE = 65536
 _DEVICES = {}
 PACKAGE = "pathadin-model/1"
 PACKAGE_SUFFIX = ".pathadin-model.zip"
+_V9_NOTICES = ("NOTICE.txt", "LICENSE-Lunit.txt")
 
 
 def device_for(model_id):
@@ -277,6 +279,19 @@ def restore(model_id):
     return manifest
 
 
+def _rename_snapshot(source, target):
+    """Windows can briefly lock a newly verified ONNX directory after probing."""
+    import time
+    for delay in (.05, .1, .2, .4, None):
+        try:
+            return source.rename(target)
+        except PermissionError as exc:
+            if (delay is None or getattr(exc, "winerror", None) not in (5, 32, 33)
+                    or target.exists()):
+                raise
+            time.sleep(delay)
+
+
 def _commit(stage, manifest):
     target = _directory(manifest["id"])
     payload = json.dumps(manifest, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
@@ -286,19 +301,28 @@ def _commit(stage, manifest):
     if target.exists():
         _child(target, ".hidden").unlink(missing_ok=True)
         try:
-            return _inspect(manifest["id"], True)
+            existing = _inspect(manifest["id"], True)
+            # A previously attached bare ONNX can now receive its verified notices.
+            if _is_v9(manifest) and (stage / "NOTICE.txt").is_file():
+                for name in _V9_NOTICES:
+                    notice = _child(target, name)
+                    if not notice.exists():
+                        with notice.open("xb") as dest:
+                            dest.write((stage / name).read_bytes())
+                ready_models._notices(target)
+            return existing
         except (ValueError, OSError, KeyError, TypeError):
             # Preserve the damaged entry and any unknown files during repair.
             with tempfile.TemporaryDirectory(dir=_root(), prefix="repair-") as tmp:
                 backup = Path(tmp).with_name("damaged-" + Path(tmp).name)
-                target.rename(backup)
+                _rename_snapshot(target, backup)
                 try:
-                    stage.rename(target)
+                    _rename_snapshot(stage, target)
                 except OSError:
-                    backup.rename(target)
+                    _rename_snapshot(backup, target)
                     raise
     else:
-        stage.rename(target)
+        _rename_snapshot(stage, target)
     return manifest
 
 
@@ -335,6 +359,10 @@ def attach(path, recipe=None):
         stage = Path(tmp) / "entry"
         stage.mkdir()
         manifest = stage_files(folder, spec, saved, stage, source)
+        if _is_v9(manifest) and any(_child(folder, name).exists() for name in _V9_NOTICES):
+            # Keep original sidecars when using the generic recipe/ONNX importer.
+            for name, data in ready_models._notices(folder).items():
+                (stage / name).write_bytes(data)
         _probe(stage, manifest)
         return _commit(stage, manifest)
 
@@ -345,6 +373,31 @@ def _license():
     if not path.is_file() or path.stat().st_size > _MAX_RECIPE:
         raise ValueError("Restore LICENSE-SoftCTM.txt beside the Pathadin engine before packaging SoftCTM.")
     return path.read_text(encoding="utf-8").encode("utf-8")
+
+
+def _is_v9(manifest):
+    # Display names, IDs and recipes can change without altering the weights.
+    return manifest["sha256"].get("model.onnx") == ready_models.V9_SHA256
+
+
+def _verify_notices(notices):
+    if not isinstance(notices, dict) or set(notices) != set(_V9_NOTICES):
+        raise ValueError("Both TestisAI V9 notices are required.")
+    for name in _V9_NOTICES:
+        data = notices[name]
+        if (not isinstance(data, bytes) or not 0 < len(data) <= _MAX_RECIPE
+                or hashlib.sha256(data).hexdigest() != ready_models.V9_NOTICE_HASHES[name]):
+            raise ValueError(f"Incorrect TestisAI V9 notice: {name}.")
+    return notices
+
+
+def _export_v9_notices(folder):
+    try:
+        if any(_child(folder, name).exists() for name in _V9_NOTICES):
+            return ready_models._notices(folder)
+        return _verify_notices(ready_models.v9_notices())
+    except OSError as exc:
+        raise ValueError("Restore the original TestisAI V9 notices before exporting.") from exc
 
 
 def _member(name, size):
@@ -384,6 +437,8 @@ def export_package(model_id, destination):
                                         separators=(",", ":"), allow_nan=False).encode("utf-8")}
     if manifest["format"] == "softctm":
         text["LICENSE-SoftCTM.txt"] = _license()
+    elif _is_v9(manifest):
+        text.update(_export_v9_notices(source))
     # Exclusive creation protects existing exports, slides and study files.
     stream = path.open("xb")
     try:
@@ -426,7 +481,8 @@ def _check_archive(stream):
 
 def _members(archive):
     from pathadinai.local_models import LIMIT, SOFT_FILES
-    allowed = {"package.json", "manifest.json", "LICENSE-SoftCTM.txt", "model.onnx", *SOFT_FILES}
+    allowed = {"package.json", "manifest.json", "LICENSE-SoftCTM.txt", "model.onnx",
+               *SOFT_FILES, *_V9_NOTICES}
     files = {}
     for entry in archive.infolist():
         name = entry.filename
@@ -455,10 +511,16 @@ def _unpack(archive, stage):
     expected = {"manifest.json", "package.json", *_files(spec)}
     if spec["format"] == "softctm":
         expected.add("LICENSE-SoftCTM.txt")
+    elif _is_v9(saved):
+        expected.update(_V9_NOTICES)
     if set(files) != expected:
         raise ValueError("Package contents do not match the model recipe.")
     if "LICENSE-SoftCTM.txt" in expected and archive.read("LICENSE-SoftCTM.txt") != _license():
         raise ValueError("The SoftCTM license differs from the bundled notice.")
+    if "NOTICE.txt" in expected:
+        notices = _verify_notices({name: archive.read(name) for name in _V9_NOTICES})
+        for name, data in notices.items():
+            (stage / name).write_bytes(data)
     hashes = {}
     for name in _files(spec):
         with archive.open(name) as src, (stage / name).open("xb") as dest:

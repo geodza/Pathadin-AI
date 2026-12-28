@@ -371,7 +371,12 @@ def results_csv(doc):
             return "'" + x
         return x
     for v in doc['results']:
-        for metric, val in v['metrics'].items():
+        metrics = dict(v['metrics'])
+        if v['method']=='model' and v['details'].get('detection_filter',{}).get('profile')=='testisai-pyramid-9':
+            from ready_models import V9_LABELS
+            metrics.update({k:v['details']['counts'][k] for k in V9_LABELS})
+            metrics['Minimum score']=v['details']['detection_filter']['minimum_score']
+        for metric, val in metrics.items():
             writer.writerow(map(safe,[v['id'], v['time'], v['method'], v['case'], v['slide_name'],
                                      v['slide_id'], v['signature'], v['region_name'], v['region_id'],
                                      *v['rect'], *v['info']['mpp'], v['info']['coordinate_frame'], metric, val]))

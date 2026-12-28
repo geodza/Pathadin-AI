@@ -1,4 +1,6 @@
-# Pathadin Research 0.3 · Local models
+# Pathadin Research 0.4 · Local models
+
+Open [Models → Ready models](Ready-models.md) to select a preconfigured detector. Use **My models** to inspect your own imports and training results.
 
 For quick local training choose **Models → Training → Train from regions** to fit a colour classifier to labelled rectangles. For a reusable label history, reserved cases and ranked review, use the [review queue](Review.md). To fit a binary ONNX model, choose [Train from masks](Pixel-training.md).
 

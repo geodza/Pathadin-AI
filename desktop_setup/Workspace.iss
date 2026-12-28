@@ -6,39 +6,49 @@
   #error Stage is not the Pathadin Workspace desktop payload
 #endif
 #define Product "Pathadin Workspace"
-#define Title "Pathadin Workspace 0.3"
+#define Title "Pathadin Workspace 0.4"
 #define Art SourcePath + "art\"
+#define Example Stage + "\app\ready_models\testisai-pyramid-9\"
+#if FileExists(Example + "model.onnx")
+  #if !FileExists(Example + "NOTICE.txt") || !FileExists(Example + "LICENSE-Lunit.txt") || !FileExists(Example + "recipe.json") || !FileExists(Example + "model.sha256")
+    #error The bundled research model requires its licence, notice, recipe and checksum
+  #endif
+  #define IncludeExample
+#endif
 
 #ifdef Testing
   #ifndef Scratch
     #error Testing requires a separate absolute Scratch directory
   #endif
-  #define InstallHome Scratch + "\User\Programs\Pathadin Workspace 0.3"
+  #define InstallHome Scratch + "\User\Programs\Pathadin Workspace 0.4"
   #define Programs Scratch + "\User\TestLinks\Programs"
   #define Desktop Scratch + "\User\TestLinks\Desktop"
 #else
-  #define InstallHome "{localappdata}\Programs\Pathadin Workspace 0.3"
+  #define InstallHome "{localappdata}\Programs\Pathadin Workspace 0.4"
   #define Programs "{userprograms}"
   #define Desktop "{userdesktop}"
 #endif
 
 [Setup]
 #ifdef Testing
-AppId={{0974C19D-A847-4458-BF64-FF6FEE8E5121}
-SetupMutex=Local\PathadinWorkspaceSetupQA.03
+AppId={{892DE50C-755F-4ADE-83C1-239E62ADB5F2}
+SetupMutex=Local\PathadinWorkspaceSetupQA.04
 CreateUninstallRegKey=no
 OutputBaseFilename=Workspace-QA
 #else
-AppId={{006E2D03-441B-450C-946B-AF40C05103BC}
-SetupMutex=Local\PathadinWorkspaceSetup.03
-OutputBaseFilename=Pathadin-Research-0.3-Setup-x64
+AppId={{D2F04791-2E05-4FA8-9B6B-EDF8AD0CD791}
+SetupMutex=Local\PathadinWorkspaceSetup.04
+OutputBaseFilename=Pathadin-Research-0.4-Setup-x64
 #endif
 AppName={#Product}
-AppVersion=0.3
+AppVersion=0.4
 AppVerName={#Title}
 AppPublisher=Pathadin AI
-VersionInfoVersion=0.3.0.0
-VersionInfoDescription=Pathadin Research 0.3 offline setup
+VersionInfoVersion=0.4.0.0
+VersionInfoDescription=Pathadin Research 0.4 offline setup
+#ifdef IncludeExample
+InfoBeforeFile={#Example}NOTICE.txt
+#endif
 SetupArchitecture=x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -60,6 +70,7 @@ UsePreviousSetupType=no
 UsePreviousTasks=no
 UsePreviousUserInfo=no
 AllowUNCPath=no
+LanguageDetectionMethod=none
 ShowLanguageDialog=yes
 WizardStyle=modern dynamic
 WizardImageFile={#Art}Wizard.bmp

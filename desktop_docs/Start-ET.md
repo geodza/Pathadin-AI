@@ -1,6 +1,10 @@
-# Pathadin Research 0.3 · Kiirjuhend
+# Pathadin Research 0.4 · Kiirjuhend
 
 Windowsi kaasaskantava versiooni kasutamiseks paki ZIP-fail täielikult lahti ja käivita **Pathadin Workspace.exe**. Kaustad `app` ja `runtime` peavad jääma programmi kõrvale. Keele valimiseks vajuta ülaribal maakera ikooni ja vali **Eesti**.
+
+## TestisAI Pyramid 9
+
+Ava **Mudelid → Valmismudelid → TestisAI Pyramid 9** ja vajuta **Vali mudel**. Ava H&E preparaat ning kontrolli mõlema telje tegelikku kalibreeringut. Mudeli sisendi skaala 0,16 µm/piksel rakendub automaatselt. Liigu soovitud piirkonda, vajuta **Vali keskväli** ja käivita analüüs valitud piirkonnal. Tulemused kuvatakse viie rakuklassi kaupa lävendiga 0,36. Ainult mitteäriliseks uurimistööks. Kontrolli märgiseid käsitsi.
 
 ## Esimene analüüs
 

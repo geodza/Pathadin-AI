@@ -96,6 +96,11 @@ def source_files(root):
     yield from (root / "pathadinai").glob("*.py")
     yield from (root / "pathadinai" / "profiles").glob("*.yaml")
     yield root / "mac" / "pathadin.py"
+    # Private builds include only the curated payload, never training data or slides.
+    model = root / "ready_models" / "testisai-pyramid-9"
+    if model.is_dir():
+        for name in ("model.onnx", "recipe.json", "model.sha256", "NOTICE.txt", "LICENSE-Lunit.txt"):
+            yield model / name
     for extra in ("LICENSE-SoftCTM.txt", "VERSION.txt", "NOTICES.txt", "mac/README.md"):
         path = root / extra
         if path.is_file():
@@ -133,8 +138,8 @@ def assemble(root, bundle, interpreter):
     binary.chmod(0o755)
     info = dict(CFBundleExecutable=LAUNCHER, CFBundleName=APP, CFBundleDisplayName=APP,
                 CFBundlePackageType="APPL", CFBundleIdentifier="local.pathadin.workspace",
-                CFBundleInfoDictionaryVersion="6.0", CFBundleShortVersionString="0.3.0",
-                CFBundleVersion="3", NSHighResolutionCapable=True)
+                CFBundleInfoDictionaryVersion="6.0", CFBundleShortVersionString="0.4.0",
+                CFBundleVersion="4", NSHighResolutionCapable=True)
     with (contents / "Info.plist").open("wb") as stream:
         plistlib.dump(info, stream)
 

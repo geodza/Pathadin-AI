@@ -24,6 +24,33 @@ def _count(bounds, step):
     return math.ceil(bounds[2] / step[0]) * math.ceil(bounds[3] / step[1])
 
 
+def validate_filter(item):
+    """Check a saved V9 filter without opening weights. Older results omit the filter."""
+    d = item["details"]
+    if "detection_filter" not in d:
+        return
+    from ready_models import V9_KEY, V9_PRIMARY, V9_SCORE, v9_profile
+
+    record = d["detection_filter"]
+    manifest = d["manifest"]
+    auxiliary = manifest["labels"][V9_PRIMARY:]
+    if not (isinstance(record, dict) and v9_profile(manifest)
+            and record.get("profile") == V9_KEY
+            and record.get("minimum_score") == V9_SCORE
+            and type(record.get("primary_classes")) is int
+            and record["primary_classes"] == V9_PRIMARY == item["metrics"]["Classes"]
+            and all(type(record.get(key)) is int and record[key] >= 0
+                    for key in ("candidates", "below_threshold", "auxiliary"))
+            and isinstance(record.get("auxiliary_counts"), dict)
+            and set(record["auxiliary_counts"]) == set(auxiliary)
+            and all(type(n) is int and n >= 0 for n in record["auxiliary_counts"].values())
+            and record["auxiliary"] == sum(record["auxiliary_counts"].values())
+            and record["candidates"] == len(item["points"]) + record["below_threshold"] + record["auxiliary"]
+            and all(score >= V9_SCORE for score in d["scores"])
+            and all(label < V9_PRIMARY for label in d["label_indices"])):
+        raise ValueError("Invalid saved TestisAI Pyramid 9 detection filter.")
+
+
 def validate_plan(item):
     """The compact plan describes the entire rectangular tiling, including margins."""
     d = item["details"]
@@ -50,6 +77,7 @@ def detect(slide, rect, source, region, *, preview, cancelled=None, progress=Non
     """Read one tile at a time. Never expose a partly accumulated result."""
     from methods import _region, _inside, _MAX_OBJECTS, _MAX_TILES, detector_runtime
     from pathadinai import local_jobs
+    from ready_models import V9_KEY, V9_PRIMARY, V9_SCORE, v9_profile
 
     folder, recipe, saved = source
     if recipe["format"] not in FORMATS:
@@ -78,6 +106,10 @@ def detect(slide, rect, source, region, *, preview, cancelled=None, progress=Non
         seen, cache, tiles = 0, {}, []
         labels = manifest["labels"]
         counts = dict.fromkeys(labels, 0)
+        filter_v9 = v9_profile(manifest)
+        if filter_v9:
+            below_threshold = 0
+            auxiliary_counts = dict.fromkeys(labels[V9_PRIMARY:], 0)
         points, indices, scores, sizes = [], [], [], []
         for tile in local_jobs._tiles(plan, mask):
             _stop(cancelled)
@@ -86,6 +118,15 @@ def detect(slide, rect, source, region, *, preview, cancelled=None, progress=Non
             for _, x, y, width, height, score, label, _ in batch:
                 if not _inside(region, x, y):
                     continue
+                # Count only owned, in-region candidates. Rejection categories
+                # are disjoint, with the score threshold applied first.
+                if filter_v9:
+                    if score < V9_SCORE:
+                        below_threshold += 1
+                        continue
+                    if label >= V9_PRIMARY:
+                        auxiliary_counts[labels[label]] += 1
+                        continue
                 if len(points) >= _MAX_OBJECTS:
                     raise ValueError("Over 50,000 detections. Split this field into smaller regions. "
                                      "No partial result was saved.")
@@ -105,12 +146,20 @@ def detect(slide, rect, source, region, *, preview, cancelled=None, progress=Non
             raise ValueError("Detector coverage is incomplete. No partial result was saved.")
     details = dict(manifest=manifest, device=device, counts=counts, field=plan["field"],
                    step=plan["step"], label_indices=indices, scores=scores, box_sizes=sizes)
+    if filter_v9:
+        auxiliary = sum(auxiliary_counts.values())
+        details["detection_filter"] = dict(
+            profile=V9_KEY, minimum_score=V9_SCORE, primary_classes=V9_PRIMARY,
+            candidates=len(points) + below_threshold + auxiliary, below_threshold=below_threshold,
+            auxiliary=auxiliary, auxiliary_counts=auxiliary_counts,
+        )
     if preview:
         details["tiles"] = tiles
     else:
         details.update(tile_count=seen, tile_plan=dict(layout=_LAYOUT, bounds=plan["bounds"],
                                                        field=plan["field"], step=plan["step"]))
-    return dict(metrics={"Detections": len(points), "Classes": len(counts), "Tiles": seen},
+    classes = V9_PRIMARY if filter_v9 else len(counts)
+    return dict(metrics={"Detections": len(points), "Classes": classes, "Tiles": seen},
                 details=details, points=points)
 
 

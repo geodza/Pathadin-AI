@@ -1,4 +1,14 @@
-# Pathadin Research 0.3 · Verification notes
+# Pathadin Research 0.4 · Verification notes
+
+## TestisAI Pyramid 9
+
+The original private model was identified by its 44,991,049-byte ONNX file, SHA-256 `258fd14ce4722b9e3b2a6242ab81a36c0c2bfa1a27da96b20c4f2c46e5563eb5` and complete recipe. The desktop walkthrough loaded the original reference field with its known 0.16 µm/px calibration. CPU and CUDA each reported 263 initial candidates and 155 detections retained at 0.36. The class totals in [catalogue order](Ready-models.md) were 23, 35, 49, 31 and 17. CPU preview and expanded analysis agreed on coordinates. These are reproducibility checks on one field. They do not measure clinical accuracy.
+
+The Windows walkthrough checked the catalogue in all eight languages, selected and reselected the same central field, filtered each colour layer and saved and reopened the workspace. Separate checks covered CSV counts, PDF generation and preservation of both licence files in model packages. The original control image is excluded from distribution.
+
+## Earlier 0.3 release checks
+
+The following build details and test counts refer to the 0.3 baseline.
 
 This preview is for research. The checks below exercise the software. They do not measure clinical accuracy or establish the quality of predictions on new specimens.
 

@@ -8,7 +8,7 @@ import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
-TITLE = 'Pathadin Workspace 0.3'
+TITLE = 'Pathadin Workspace 0.4'
 
 
 def files(base, exclude_setup=False):
@@ -53,6 +53,9 @@ def verify(compiler,stage,root):
     sentinel = home / 'Pathadin AI' / 'data' / 'keep.txt'
     sentinel.parent.mkdir(parents=True)
     sentinel.write_bytes(b'old release')
+    previous = home / 'Programs' / 'Pathadin Workspace 0.3' / 'Pathadin Workspace.exe'
+    previous.parent.mkdir(parents=True)
+    previous.write_bytes(b'previous preview')
     proc = dict(cwd=root, env=env, creationflags=subprocess.CREATE_NO_WINDOW,
                 stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
     flags = [str(compiler),'--no-ide-signtools','--define=Testing',
@@ -61,7 +64,8 @@ def verify(compiler,stage,root):
     plan = pre.decode('utf-8-sig',errors='replace')
     for literal in ('CreateUninstallRegKey=no','OutputBaseFilename=Workspace-QA',
                     'PrivilegesRequired=lowest','DefaultDirName='+str(target),
-                    'AppId={{0974C19D-A847-4458-BF64-FF6FEE8E5121}'):
+                    'AppVersion=0.4','VersionInfoVersion=0.4.0.0',
+                    'AppId={{892DE50C-755F-4ADE-83C1-239E62ADB5F2}'):
         check(literal in plan, f'Missing QA setting {literal}')
     for constant in ('[run]','[uninstallrun]','[registry]','[installdelete]','[uninstalldelete]',
                      '{localappdata}','{userdesktop}','{userprograms}','{commonprograms}','{commondesktop}'):
@@ -89,7 +93,7 @@ def verify(compiler,stage,root):
                 time.sleep(.15)
             check(not exe.exists(), 'Test uninstaller did not finish.')
 
-    target.mkdir(parents=True)
+    target.mkdir()
     marker = target / 'keep.txt'
     marker.write_bytes(b'not installer content')
     invoke(installer,'Occupied', '/LANG=english',should_fail=True)
@@ -123,6 +127,7 @@ def verify(compiler,stage,root):
     invoke(uninstaller,'DefaultRemove')
     check(not start.exists() and not desktop.exists(),'Installer shortcuts not removed.')
     check(sentinel.read_bytes()==b'old release', 'Old application data changed.')
+    check(previous.read_bytes()==b'previous preview', 'Old desktop preview changed.')
     check(not (home/'WorkspaceData').exists(),'Workspace data created.')
     print('PASS. Only the test variant ran. The application was not launched.',flush=True)
 

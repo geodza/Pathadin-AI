@@ -131,6 +131,7 @@ class SlideCanvas(QWidget):
         self._overlay = None
         self.overlay_strength = 1.
         self._regions, self._active, self._points = [], None, []
+        self._point_colors = None
         self._center = QPointF()
         self._map = QRectF()
 
@@ -143,6 +144,7 @@ class SlideCanvas(QWidget):
         self._overview = self._frame = None
         self._overlay = None
         self._regions, self._active, self._points = [], None, []
+        self._point_colors = None
         self._map = QRectF()
         self.set_draw_mode(False)
         self.fit()
@@ -159,7 +161,16 @@ class SlideCanvas(QWidget):
         self.update()
 
     def set_points(self, list_of_xy):
+        self._point_colors = None
         self._points = [(float(x), float(y)) for x, y in list_of_xy]
+        self.update()
+
+    def set_class_points(self, points, indices, palette, selected=None):
+        self._points, self._point_colors = [], []
+        for (x, y), index in zip(points, indices):
+            if selected is None or index == selected:
+                self._points.append((float(x), float(y)))
+                self._point_colors.append(palette[index])
         self.update()
 
     def set_overlay(self, image, rect=None):
@@ -423,10 +434,18 @@ class SlideCanvas(QWidget):
         p.setBrush(Qt.NoBrush)
         visible = self._visible()
         radius = min(6., max(2.2, 8 * self._zoom))
-        pts = [(QPointF(x, y) - self._center) * self._zoom + self._midpoint()
-               for x, y in self._points if visible.contains(x, y)]
-        for pen in (QPen(QColor(255, 255, 255, 192), 3), QPen(QColor(4, 94, 86, 220), 1.6)):
-            p.setPen(pen)
+        groups = {}
+        colors = self._point_colors
+        for i, (x, y) in enumerate(self._points):
+            if visible.contains(x, y):
+                group = colors[i] if colors else None
+                groups.setdefault(group, []).append((QPointF(x, y) - self._center) * self._zoom + self._midpoint())
+        p.setPen(QPen(QColor(255, 255, 255, 192), 3))
+        for pts in groups.values():
+            for pt in pts:
+                p.drawEllipse(pt, radius, radius)
+        for color, pts in groups.items():
+            p.setPen(QPen(QColor(color) if color else QColor(4, 94, 86, 220), 2 if color else 1.6))
             for pt in pts:
                 p.drawEllipse(pt, radius, radius)
 

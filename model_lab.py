@@ -314,11 +314,13 @@ def _training(win):
 
 def build_models(win):
     """Build the native library page. Choosing a model never launches a run."""
+    from ready_tab import add_tabs
     t = _translator(win)
     page, layout = box("v", (34, 24, 34, 24), 16, "sheet")
 
     def refresh(key):
         win.model_id = key
+        win.model_tab = 1
         win.page(3)
 
     def attach():
@@ -373,7 +375,6 @@ def build_models(win):
         rows, hidden = [], []
     top, header = box("h", gap=10)
     header.addWidget(label(t("Models"), "hero"))
-    header.addWidget(label(len(rows), "badge"), 0, Qt.AlignVCenter)
     if hasattr(win, "review_queue"):
         header.addWidget(button(win.t("Review queue"), "study", win.review_queue, "outline"))
     header.addStretch()
@@ -384,7 +385,7 @@ def build_models(win):
         header.addWidget(button(t("Train from regions"), "region", train, "outline"))
     header.addWidget(button(t("Import model"), "plus", attach, "main"))
     layout.addWidget(top)
-    layout.addWidget(rule())
+    layout = add_tabs(win, layout, rows, hidden, _work)
     if not rows:
         layout.addStretch(1)
         tile, tile_layout = box("v", (18, 18, 18, 18), role="well")

@@ -291,6 +291,10 @@ class Workbench:
         h.addWidget(combo,1)
         h.addWidget(button('','model',lambda:self.page(3),'outline',self.t('Manage models')))
         p.addWidget(box1)
+        from ready_models import V9_ID
+        if self.model_id==V9_ID:
+            from ready_tab import field_button
+            field_button(self,p)
 
     def result_tools(self,p):
         result=self.result
@@ -301,6 +305,9 @@ class Workbench:
             p.addWidget(label(self.t('Overview screening. Verify at native zoom.'),'muted',True))
         if result['method']=='model':
             p.addWidget(label(d['manifest']['name']+'   ·   '+d.get('device','cpu').upper(),'tag',True))
+            if d.get('detection_filter',{}).get('profile')=='testisai-pyramid-9':
+                from ready_tab import class_control
+                class_control(self,p,result)
         chooser=None
         if result['method']=='model' and d.get('palette') and d.get('mask_png'):
             chooser=QComboBox()
@@ -416,15 +423,26 @@ class Workbench:
                     img.alpha_composite(decode_layer(d['mask_png']).resize(img.size))
                 draw=ImageDraw.Draw(img)
                 x,y0,w,h=result['rect']
-                for a,b in result['points']:
+                v9=result['method']=='model' and d.get('detection_filter',{}).get('profile')=='testisai-pyramid-9'
+                if v9:
+                    from ready_models import V9_COLORS
+                    from ready_tab import class_rows,translator
+                for i,(a,b) in enumerate(result['points']):
                     cx,cy=(a-x)*img.width/w,(b-y0)*img.height/h
-                    draw.ellipse([cx-3,cy-3,cx+3,cy+3],outline='#007866',width=2)
+                    color=V9_COLORS[d['label_indices'][i]] if v9 else '#007866'
+                    draw.ellipse([cx-3,cy-3,cx+3,cy+3],outline=color,width=2)
                 img.putalpha(mask)
                 image=QImage(img.tobytes(),img.width,img.height,img.width*4,QImage.Format_RGBA8888).copy()
                 image=image.scaled(doc.width(),375,Qt.KeepAspectRatio,Qt.SmoothTransformation)
                 p.drawImage(0,y,image)
                 y+=image.height()+16
-                for k,v in result['metrics'].items():line(f"{self.t(k)}    {v}")
+                tr=translator(self) if v9 else self.t
+                for k,v in result['metrics'].items():line(f"{tr(k)}    {v}")
+                if v9:
+                    info=d['detection_filter']
+                    line(f"V9 · {tr('Minimum score')} ≥ {info['minimum_score']:.2f} · {tr('Before filtering')} {info['candidates']}",15)
+                    for name,count,color in class_rows(self,d):
+                        line(f"{name}    {count}",16,color,True)
                 if d.get('notes'):line(d['notes'])
                 line('XYWH   '+'  '.join(map(str,result['rect']))+' px   ·   '+self.scale_text(),15)
                 if d.get('sampled_size'):line(self.t('Sample size')+'  '+str(d['sampled_size'])+' px',15)

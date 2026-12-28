@@ -11,7 +11,7 @@ os.environ['PYTHON_DOTENV_DISABLED']='1'
 if '--self-test' in sys.argv:
     os.environ['QT_QPA_PLATFORM']='offscreen'
 
-from PySide6.QtCore import Qt, QSize, QTimer, QTranslator, QLibraryInfo, QLocale, QEvent
+from PySide6.QtCore import Qt, QSize, QTimer, QTranslator, QLibraryInfo, QEvent
 from PySide6.QtGui import QPixmap,QImage,QAction,QFont,QFontDatabase,QKeySequence,QShortcut
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QStackedWidget,QMenu,QFrame,
     QVBoxLayout,QListWidget,QListWidgetItem,QScrollArea,QLineEdit,QAbstractItemView,
@@ -517,7 +517,15 @@ class Window(QMainWindow,Actions,Workbench):
     def overlays(self):
         regions=self.card['regions'] if self.card and self.visible_regions else []
         self.canvas.set_regions(regions,self.region['id'] if self.region else None)
-        self.canvas.set_points(self.result.get('points',[]) if self.result and self.points else [])
+        result=self.result if self.points else None
+        points=result.get('points',[]) if result else []
+        if result and result['method']=='model' and result['details'].get('detection_filter',{}).get('profile')=='testisai-pyramid-9':
+            from ready_models import V9_COLORS
+            selected=self._selected_class[1] if self._selected_class[0]==result['id'] else None
+            indices=result['details']['label_indices']
+            self.canvas.set_class_points(points,indices,V9_COLORS,selected)
+        else:
+            self.canvas.set_points(points)
         self.display_overlay()
 
     def toggle_regions(self):
@@ -676,8 +684,12 @@ class Window(QMainWindow,Actions,Workbench):
                 h.addWidget(button(t('Details'),None,lambda:self.details('Result',self.result),'link'))
                 p.addWidget(row)
                 well,v=box('v',(12,10,12,10),6,'well')
+                translate=str
+                if self.result['method']=='model' and self.result['details'].get('detection_filter'):
+                    from ready_tab import translator
+                    translate=translator(self)
                 for k,val in self.result['metrics'].items():
-                    self.pair(k,val,v)
+                    self.pair(translate(k),val,v)
                 p.addWidget(well)
                 if self.result.get('points') or self.result['details'].get('mask_png') or self.result['details'].get('uncertainty_png'):
                     check=QCheckBox(t('Show overlay'))
@@ -749,14 +761,14 @@ def main():
         if '--self-test' in sys.argv:
             os.environ['PATHADIN_WORKSPACE_HOME']=home
         app=application()
-        code=QLocale.system().name().split('_')[0]
-        win=Window(code if code in LANGUAGES else 'en')
+        win=Window()
         display=app.primaryScreen()
         if display and app.platformName()!='offscreen':
             area=display.availableGeometry()
             win.resize(min(1440,area.width()-24),min(900,area.height()-56))
         win.show()
         if '--self-test' in sys.argv:
+            assert win.lang == 'en' and win.languages.text().strip() == 'EN'
             from PIL import Image
             path=Path(home)/'check.png'
             Image.new('RGB',(480,480),'white').save(path)

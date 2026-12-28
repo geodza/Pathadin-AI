@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Pathadin Workspace")]
 [assembly: AssemblyProduct("Pathadin AI • Research workspace")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
 
 static class Launch {
     [STAThread]

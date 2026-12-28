@@ -1,8 +1,10 @@
 # Pathadin AI · Offline research workspace
 
-**Windows x64 desktop preview 0.3**  ·  Research use only
+**Windows x64 desktop preview 0.4**  ·  Research use only
 
-Extract the complete archive. Double-click **Pathadin Workspace.exe** and keep the adjacent `app` and `runtime` folders in place. The application is unsigned. It runs locally without a browser, web server, login, API key, Python installation or internet connection. No slide collection or pretrained weights are included.
+Pathadin starts in English regardless of the system language. Use the globe in the header to change languages for the current session.
+
+Extract the complete archive. Double-click **Pathadin Workspace.exe** and keep the adjacent `app` and `runtime` folders in place. The application is unsigned. It runs locally without a browser, web server, login, API key, Python installation or internet connection. The private Windows build includes [TestisAI Pyramid 9](Ready-models.md) for non-commercial research. The public source archive excludes weights. No slides are included.
 
 [Coverage and limitations](Coverage.md)  ·  [Model formats](Models.md)  ·  [Migration from the full application](Feature-map.md)
 
@@ -26,7 +28,7 @@ Extract the complete archive. Double-click **Pathadin Workspace.exe** and keep t
 | [Tools → Figure](Figures.md) | Assemble one to four fields with scale bars, captions and optional overlays. |
 | [Save and recovery](Guard.md) | Resolve conflicting edits and keep a separate copy of the workspace. |
 
-Use **Save as…** with a new name before editing an earlier preview workspace. Keep that earlier file for its original application. Workflows, training history and model adapters added in 0.3 require this version.
+Use **Save as…** with a new name before editing an earlier preview workspace. Keep that earlier file for its original application. Use 0.4 or newer for projects containing the new TestisAI filter metadata.
 
 ![A real iSyntax slide open in the native Windows viewer](Workspace.png)
 

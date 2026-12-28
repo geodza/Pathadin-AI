@@ -35,6 +35,10 @@ def labels_for(source):
     n=len(source['points'])
     if source['method']=='model':
         classes=d['manifest']['labels']
+        if d.get('detection_filter',{}).get('profile')=='testisai-pyramid-9':
+            from ready_models import V9_PRIMARY, v9_profile
+            if v9_profile(d['manifest']):
+                classes=classes[:V9_PRIMARY]
         return [classes[index] for index in d['label_indices']],list(classes)
     if source['method']=='stain':
         labels=[str(s) for s in d['intensities']]
@@ -62,6 +66,9 @@ class Layer:
         self.rows=[Mark(x,y,self.original[i],i) for i,(x,y) in enumerate(source['points'])]
         self.history=[]
         self.palette={key:COLORS[i%len(COLORS)] for i,key in enumerate(self.classes)}
+        if source['method']=='model' and source['details'].get('detection_filter',{}).get('profile')=='testisai-pyramid-9':
+            from ready_models import V9_LABELS,V9_COLORS
+            self.palette.update(zip(V9_LABELS,V9_COLORS))
 
     def nearest(self,x,y,radius):
         best=radius**2
