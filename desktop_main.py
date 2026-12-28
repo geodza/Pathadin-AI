@@ -126,6 +126,9 @@ class Window(QMainWindow,Actions,Workbench):
                        ('Ctrl+Shift+A',self.annotations),('Ctrl+Shift+C',self.compare),
                        ('Ctrl+Shift+R',self.review_queue),('Ctrl+Shift+G',self.guided_mask),
                        ('Ctrl+Shift+M',self.morphology),('Ctrl+Shift+F',self.figures),
+                       ('Ctrl+K',self.quick_find),('Ctrl+D',self.bookmark_view),
+                       ('Ctrl+Shift+L',self.manage_layers),('Ctrl+Shift+E',self.cell_gallery),
+                       ('Ctrl+Shift+T',self.tubule_outlines),('Ctrl+Shift+B',self.cells_by_structure),
                        ('F9',lambda:self.arrange(not self.arranging))]:
             s=QShortcut(QKeySequence(key),self)
             s.activated.connect(fn)
@@ -231,6 +234,8 @@ class Window(QMainWindow,Actions,Workbench):
         self.local.setToolTip(self.t('Offline settings'))
         self.annotate.setToolTip(self.t('Annotations')+'  ·  Ctrl+Shift+A')
         self.compare_btn.setToolTip(self.t('Compare slides')+'  ·  Ctrl+Shift+C')
+        self.layer_btn.setToolTip(self.t('Layer manager')+'  ·  Ctrl+Shift+L')
+        self.layer_btn.setAccessibleName(self.t('Layers'))
         for w,key in [(self.slide_title,'Slides'),(self.roi_title,'Regions'),
                       (self.empty_title,'Drop slides here'),(self.none_rois,'No regions yet'),
                       (self.legal,'Research use only'),(self.empty_link,'or open a saved workspace')]:
@@ -347,6 +352,9 @@ class Window(QMainWindow,Actions,Workbench):
         h.addWidget(self.annotate)
         self.compare_btn=button('','compare',self.compare,'tiny')
         h.addWidget(self.compare_btn)
+        self.layer_btn=button('','layers',self.manage_layers,'tiny')
+        self.layer_btn.setCheckable(True)
+        h.addWidget(self.layer_btn)
         h.addStretch()
         self.fit_btn=button('','fit',lambda:self.canvas.fit())
         h.addWidget(self.fit_btn)
@@ -517,7 +525,12 @@ class Window(QMainWindow,Actions,Workbench):
     def overlays(self):
         regions=self.card['regions'] if self.card and self.visible_regions else []
         self.canvas.set_regions(regions,self.region['id'] if self.region else None)
+        from layer_stack import bind_workspace
+        pinned=bind_workspace(self)
+        self.layer_btn.setChecked(bool(pinned))
         result=self.result if self.points else None
+        if result and (result['id'],'points') in pinned:
+            result=None
         points=result.get('points',[]) if result else []
         if result and result['method']=='model' and result['details'].get('detection_filter',{}).get('profile')=='testisai-pyramid-9':
             from ready_models import V9_COLORS

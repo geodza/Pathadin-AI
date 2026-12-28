@@ -366,6 +366,35 @@ Isolated points|Eraldi punktid|Одиночные точки|ცალკეუ�
 Largest group|Suurim rühm|Макс. группа|უდიდესი ჯგუფი|Größte Gruppe|Plus grand groupe|Mayor grupo|Gruppo più grande
 """
 
+_LABELS += """
+Commands and navigation|Käsud ja navigeerimine|Команды и навигация|ბრძანებები და ნავიგაცია|Befehle und Navigation|Commandes et navigation|Comandos y navegación|Comandi e navigazione
+Add bookmark|Lisa järjehoidja|Добавить закладку|სანიშნის დამატება|Lesezeichen hinzufügen|Ajouter un signet|Añadir marcador|Aggiungi segnalibro
+Bookmarks|Järjehoidjad|Закладки|სანიშნები|Lesezeichen|Signets|Marcadores|Segnalibri
+Remove bookmark?|Kas eemaldada järjehoidja?|Удалить закладку?|წაიშალოს სანიშნი?|Lesezeichen entfernen?|Supprimer le signet ?|¿Quitar el marcador?|Rimuovere il segnalibro?
+Limit of 200 bookmarks per slide.|Ühel preparaadil võib olla kuni 200 järjehoidjat.|На одном стекле может быть до 200 закладок.|ერთ სლაიდზე შესაძლებელია 200-მდე სანიშნის დამატება.|Maximal 200 Lesezeichen pro Objektträger.|Limite de 200 signets par lame.|Máximo de 200 marcadores por portaobjetos.|Massimo 200 segnalibri per vetrino.
+Find a command, slide, region, result or bookmark|Otsi käsku, preparaati, piirkonda, tulemust või järjehoidjat|Найти команду, слайд, область, результат или закладку|მოძებნეთ ბრძანება, სლაიდი, უბანი, შედეგი ან სანიშნი|Befehl, Objektträger, Region, Ergebnis oder Lesezeichen finden|Rechercher une commande, lame, région, un résultat ou signet|Buscar comando, lámina, región, resultado o marcador|Cerca comando, vetrino, regione, risultato o segnalibro
+Cell gallery|Rakugalerii|Галерея клеток|უჯრედების გალერეა|Zellgalerie|Galerie de cellules|Galería celular|Galleria cellulare
+Cells by structure|Rakud struktuuride kaupa|Клетки по структурам|უჯრედები სტრუქტურების მიხედვით|Zellen je Struktur|Cellules par structure|Células por estructura|Cellule per struttura
+Tubule outlines|Torukeste piirjooned|Контуры канальцев|მილაკების კონტურები|Tubuluskonturen|Contours des tubes|Contornos de túbulos|Contorni dei tubuli
+Layers|Kihid|Слои|შრეები|Ebenen|Calques|Capas|Livelli
+Layer manager|Kihtide haldur|Управление слоями|შრეების მართვა|Ebenenverwaltung|Gestion des calques|Gestor de capas|Gestione livelli
+Color|Värv|Цвет|ფერი|Farbe|Couleur|Color|Colore
+Opacity|Läbipaistmatus|Непрозрачность|გაუმჭვირვალობა|Deckkraft|Opacité|Opacidad|Opacità
+Add layer|Lisa kiht|Добавить слой|შრის დამატება|Ebene hinzufügen|Ajouter un calque|Añadir capa|Aggiungi livello
+Remove layer|Eemalda kiht|Убрать слой|შრის ამოშლა|Ebene entfernen|Retirer le calque|Quitar capa|Rimuovi livello
+Original colours|Algvärvid|Исходные цвета|საწყისი ფერები|Originalfarben|Couleurs d’origine|Colores originales|Colori originali
+Move up|Liiguta üles|Выше|ზემოთ|Nach oben|Monter|Subir|Sposta su
+Move down|Liiguta alla|Ниже|ქვემოთ|Nach unten|Descendre|Bajar|Sposta giù
+Save layers|Salvesta kihid|Сохранить слои|შრეების შენახვა|Ebenen speichern|Enregistrer les calques|Guardar capas|Salva livelli
+Export view|Ekspordi vaade|Экспорт вида|ხედის ექსპორტი|Ansicht exportieren|Exporter la vue|Exportar vista|Esporta vista
+Open a result with cell detections first.|Ava esmalt rakuleidudega tulemus.|Сначала откройте результат с клетками.|ჯერ გახსენით უჯრედების შედეგი.|Öffnen Sie zuerst ein Ergebnis mit Zellen.|Ouvrez un résultat avec des cellules.|Abra un resultado con células.|Apri un risultato con cellule.
+Choose a single rectangular V9 field.|Vali üks ristkülikukujuline V9 vaateväli.|Выберите одно прямоугольное поле V9.|აირჩიეთ ერთი მართკუთხა V9 ველი.|Ein einzelnes rechteckiges V9-Feld auswählen.|Choisissez un seul champ V9 rectangulaire.|Elija un único campo rectangular V9.|Seleziona un singolo campo rettangolare V9.
+Saved layers stay on this slide when you change regions.|Salvestatud kihid jäävad piirkonna vahetamisel sellele preparaadile.|При переходе к другой области слои останутся на этом стекле.|უბნის შეცვლისას შენახული შრეები სლაიდზე რჩება.|Gespeicherte Ebenen bleiben beim Wechsel der Region auf diesem Schnitt.|Les calques restent visibles sur cette lame quand vous changez de région.|Las capas guardadas permanecen al cambiar de región en este portaobjetos.|I livelli salvati restano sul vetrino quando cambi regione.
+Choose a result to add its points or mask.|Vali tulemus, et lisada punkte või maski.|Выберите результат, чтобы добавить точки или маску.|აირჩიეთ შედეგი წერტილების ან ნიღბის დასამატებლად.|Ergebnis auswählen, um Punkte oder Maske hinzuzufügen.|Choisissez un résultat pour ajouter ses points ou son masque.|Elija un resultado para añadir sus puntos o su máscara.|Scegli un risultato per aggiungere i punti o la maschera.
+Point markers|Punktid|Метки клеток|წერტილები|Punktmarkierungen|Repères|Marcadores|Marcatori
+Result mask|Tulemuse mask|Маска результата|შედეგის ნიღაბი|Ergebnismaske|Masque du résultat|Máscara del resultado|Maschera del risultato
+"""
+
 def _load_labels():
     labels = {}
     for line in _LABELS.strip().splitlines():

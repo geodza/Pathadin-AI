@@ -1,6 +1,6 @@
 # Pathadin AI · Offline research workspace
 
-**Windows x64 desktop preview 0.4**  ·  Research use only
+**Windows x64 desktop preview 0.5**  ·  Research use only
 
 Pathadin starts in English regardless of the system language. Use the globe in the header to change languages for the current session.
 
@@ -19,6 +19,10 @@ Extract the complete archive. Double-click **Pathadin Workspace.exe** and keep t
 
 | Where | What you can do |
 |---|---|
+| [Tools → Cell gallery](Cell-gallery.md) | Sort point detections by score, inspect real crops, correct labels and save review versions. |
+| [Tools → Tubule outlines](Tubules.md) | Review experimental V9 field maps and trace structures manually. |
+| [Tools → Cells by structure](Compartments.md) | Count named populations in saved outlines and export per-cell and per-structure CSV files. |
+| [Layers and navigation](Layers.md) | Compare overlays, bookmark views with Ctrl+D and find anything in the workspace with Ctrl+K. |
 | [Library → Metadata](Metadata.md) | Create numeric, text or choice variables, check missing values and preview CSV edits. |
 | [Workspace → Guided mask](Masks.md) | Mark foreground and background, refine with a brush, compare masks and open disagreement areas. |
 | [Analysis → Workflows](Workflows.md) | Combine up to eight protocols. Supply earlier detections directly to a spatial measurement. |
@@ -28,7 +32,7 @@ Extract the complete archive. Double-click **Pathadin Workspace.exe** and keep t
 | [Tools → Figure](Figures.md) | Assemble one to four fields with scale bars, captions and optional overlays. |
 | [Save and recovery](Guard.md) | Resolve conflicting edits and keep a separate copy of the workspace. |
 
-Use **Save as…** with a new name before editing an earlier preview workspace. Keep that earlier file for its original application. Use 0.4 or newer for projects containing the new TestisAI filter metadata.
+Use **Save as…** with a new name before editing an earlier preview workspace. Keep that earlier file for its original application. Use 0.5 or newer for workspaces with saved layers, bookmarks, gallery reviews, tubule outlines or structure reports.
 
 ![A real iSyntax slide open in the native Windows viewer](Workspace.png)
 

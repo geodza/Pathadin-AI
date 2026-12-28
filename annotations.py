@@ -407,7 +407,7 @@ class Editor(QDialog):
         self.importer.setEnabled(self.rings==[[]] and not self.base)
         if self.win.region:
             self.revise.setEnabled(self.rings==[[]] and not self.base)
-        revision=bool(self.base and ws.used(self.win.doc,self.base))
+        revision=bool(self.base and ('tubule' in self.base or ws.used(self.win.doc,self.base)))
         self.save.setText(self.t('Save as revision' if revision else 'Save'))
         self.tip.setText(self.t('Outline a hole inside the region.' if len(self.rings)>1 else
                                 'Click or trace the outline, then close it.') if self.open else
@@ -419,7 +419,7 @@ class Editor(QDialog):
             ws.check_source(self.card)
             data=self.checked()
             name=self.name.text().strip() or self.t('Region')
-            if self.base and not ws.used(self.win.doc,self.base):
+            if self.base and 'tubule' not in self.base and not ws.used(self.win.doc,self.base):
                 item=self.base
                 item.pop('registration',None)
                 item['name']=name

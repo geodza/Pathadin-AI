@@ -207,9 +207,54 @@ class Workbench:
         show_assistant(self)
 
     def research_menu(self,btn):
-        self.menu(btn,[('Review queue',self.review_queue),('Guided mask',self.guided_mask),
+        self.menu(btn,[('Commands and navigation',self.quick_find),('Add bookmark',self.bookmark_view),
+                       None,('Cell gallery',self.cell_gallery),('Layer manager',self.manage_layers),
+                       ('Tubule outlines',self.tubule_outlines),('Cells by structure',self.cells_by_structure),
+                       None,('Review queue',self.review_queue),('Guided mask',self.guided_mask),
                        None,('Morphology',self.morphology),('Mask comparison',self.mask_comparison),
                        ('Figure',self.figures),None,('Evidence assistant',self.assistant)])
+
+    def quick_find(self):
+        from quick_find import open_palette
+        if self.idle():
+            open_palette(self)
+
+    def bookmark_view(self):
+        from quick_find import bookmark
+        if self.idle():
+            bookmark(self)
+
+    def manage_layers(self):
+        from layer_stack import open_layers
+        self.layer_btn.setChecked(bool(self.card and self.card.get('layers')))
+        if self.card and self.idle():
+            self.page(0)
+            open_layers(self)
+        elif not self.card:
+            self.warn(self.t('Start with a slide'))
+
+    def cell_gallery(self):
+        import cell_gallery
+        if not self.result or not cell_gallery.available(self.result):
+            return self.warn(self.t('Open a result with cell detections first.'))
+        self.page(0)
+        cell_gallery.open_gallery(self)
+
+    def cells_by_structure(self):
+        import compartments
+        if not self.result or not compartments.available(self.result):
+            return self.warn(self.t('Open a result with cell detections first.'))
+        if self.idle():
+            self.page(0)
+            compartments.open_compartments(self)
+
+    def tubule_outlines(self):
+        import tubule_review
+        if not self.result or not tubule_review.available(self.result):
+            return self.warn(self.t('Choose a single rectangular V9 field.'))
+        if self.idle():
+            self.page(0)
+            tubule_review.open_tubules(self)
 
     def review_queue(self):
         if self.idle():
@@ -243,7 +288,7 @@ class Workbench:
         result=self.result or {}
         variant='uncertainty_png' if result.get('id') and result.get('id')==self._uncertainty_id else 'mask_png'
         value=result.get('details',{}).get(variant)
-        if not value or not self.points or not self.slide:
+        if not value or not self.points or not self.slide or (result.get('id'),variant) in self.canvas.layer_keys:
             self.canvas.set_overlay(None)
             return
         try:
@@ -323,7 +368,7 @@ class Workbench:
                 chooser.setCurrentIndex(max(0,chooser.findData(self._selected_class[1])))
             def choose_class(i):
                 self._selected_class=(result['id'],chooser.itemData(i))
-                self.display_overlay()
+                self.overlays()
             chooser.currentIndexChanged.connect(choose_class)
             chooser.setEnabled(self._uncertainty_id!=result['id'])
             p.addWidget(chooser)
@@ -337,7 +382,7 @@ class Workbench:
             def change_strength(n):
                 pct.setText(str(n)+'%')
                 self.canvas.overlay_strength=n/100
-                self.canvas.update()
+                self.overlays()
             strength.valueChanged.connect(change_strength)
             h.addWidget(label(self.t('Overlay strength'),'muted',True))
             h.addWidget(strength,1)
@@ -350,7 +395,7 @@ class Workbench:
             def show(flag):
                 self._uncertainty_id=result['id'] if flag else None
                 if chooser is not None:chooser.setEnabled(not flag)
-                self.display_overlay()
+                self.overlays()
             check.toggled.connect(show)
             p.addWidget(check)
             p.addWidget(label('1 − max(p)     ·     '+f"{100*d['mean_uncertainty']:.1f}%",'muted'))
@@ -372,6 +417,13 @@ class Workbench:
                             self.model_id=row['id']
                             self.page(3)
                 p.addWidget(button(self.t('Train from masks'),'model',train,'outline'))
+        import cell_gallery,compartments,tubule_review
+        if cell_gallery.available(result):
+            p.addWidget(button(self.t('Cell gallery'),'gallery',self.cell_gallery,'main','Ctrl+Shift+E'))
+        if tubule_review.available(result):
+            p.addWidget(button(self.t('Tubule outlines'),'region',self.tubule_outlines,'outline','Ctrl+Shift+T'))
+        if compartments.available(result):
+            p.addWidget(button(self.t('Cells by structure'),'results',self.cells_by_structure,'outline','Ctrl+Shift+B'))
         if result['points'] or (result['method']=='model' and 'Detections' in result['metrics']):
             def review():
                 if self.idle():

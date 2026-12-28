@@ -6,7 +6,7 @@
   #error Stage is not the Pathadin Workspace desktop payload
 #endif
 #define Product "Pathadin Workspace"
-#define Title "Pathadin Workspace 0.4"
+#define Title "Pathadin Workspace 0.5"
 #define Art SourcePath + "art\"
 #define Example Stage + "\app\ready_models\testisai-pyramid-9\"
 #if FileExists(Example + "model.onnx")
@@ -20,32 +20,32 @@
   #ifndef Scratch
     #error Testing requires a separate absolute Scratch directory
   #endif
-  #define InstallHome Scratch + "\User\Programs\Pathadin Workspace 0.4"
+  #define InstallHome Scratch + "\User\Programs\Pathadin Workspace 0.5"
   #define Programs Scratch + "\User\TestLinks\Programs"
   #define Desktop Scratch + "\User\TestLinks\Desktop"
 #else
-  #define InstallHome "{localappdata}\Programs\Pathadin Workspace 0.4"
+  #define InstallHome "{localappdata}\Programs\Pathadin Workspace 0.5"
   #define Programs "{userprograms}"
   #define Desktop "{userdesktop}"
 #endif
 
 [Setup]
 #ifdef Testing
-AppId={{892DE50C-755F-4ADE-83C1-239E62ADB5F2}
-SetupMutex=Local\PathadinWorkspaceSetupQA.04
+AppId={{90097398-16B6-4D56-B18B-B2116331DAEC}
+SetupMutex=Local\PathadinWorkspaceSetupQA.05
 CreateUninstallRegKey=no
 OutputBaseFilename=Workspace-QA
 #else
-AppId={{D2F04791-2E05-4FA8-9B6B-EDF8AD0CD791}
-SetupMutex=Local\PathadinWorkspaceSetup.04
-OutputBaseFilename=Pathadin-Research-0.4-Setup-x64
+AppId={{9B587EBC-E66D-4405-9355-F9651104B975}
+SetupMutex=Local\PathadinWorkspaceSetup.05
+OutputBaseFilename=Pathadin-Research-0.5-Setup-x64
 #endif
 AppName={#Product}
-AppVersion=0.4
+AppVersion=0.5
 AppVerName={#Title}
 AppPublisher=Pathadin AI
-VersionInfoVersion=0.4.0.0
-VersionInfoDescription=Pathadin Research 0.4 offline setup
+VersionInfoVersion=0.5.0.0
+VersionInfoDescription=Pathadin Research 0.5 offline setup
 #ifdef IncludeExample
 InfoBeforeFile={#Example}NOTICE.txt
 #endif

@@ -2,9 +2,11 @@
 
 **Whole-slide image analysis for pathology research**
 
-## Pathadin Workspace 0.4 · Native desktop preview
+## Pathadin Workspace 0.5 · Native desktop preview
 
 Open a slide in a native Qt window, mark tissue, build reusable analysis workflows and run local ONNX models. The desktop preview includes Philips iSyntax viewing, guided mask editing, binary segmentation training, linked slide comparisons and eight interface languages. It runs offline after dependencies are installed. The public source includes the [ready models tab](desktop_docs/Ready-models.md) for the original TestisAI Pyramid 9 package. It excludes slides and private weights.
+
+Review individual detections in the [cell gallery](desktop_docs/Cell-gallery.md), compare [layers](desktop_docs/Layers.md) and [count cells per structure](desktop_docs/Compartments.md) with custom annotations. For a complete V9 field, you can also review [experimental tubule outlines](desktop_docs/Tubules.md). Press **Ctrl+K** to find commands, bookmarks and results.
 
 [Run the desktop app from source](DESKTOP.md) · [User guide](desktop_docs/README.md) · [Eesti](desktop_docs/Start-ET.md) · [Русский](desktop_docs/Start-RU.md) · [Verification](desktop_docs/Verification.md)
 

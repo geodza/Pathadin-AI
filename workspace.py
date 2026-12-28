@@ -207,6 +207,15 @@ def validate(d):
         info = c['info']
         require(pair(info['dimensions'], True) and pair(info['mpp'], allow_missing=True))
         require(string(info['coordinate_frame']) and string(info['mpp_source']))
+        if 'bookmarks' in c:
+            require(isinstance(c['bookmarks'],list) and len(c['bookmarks'])<=200)
+            for b in collection('bookmarks',c):
+                require(string(b['name']) and b['name'].strip() and len(b['name'])<=100)
+                v=b['view']
+                if v is not None:
+                    require(isinstance(v,list) and len(v)==3 and
+                            all(type(x) in (float,int) and 0<=x<=n for x,n in zip(v,info['dimensions']+[16]))
+                            and v[2]>0)
         for r in collection('regions', c):
             require(string(r['name']))
             bounds(r['rect'], info['dimensions'])
@@ -214,6 +223,9 @@ def validate(d):
                 from annotations import validate_geometry
                 validate_geometry(r,info['dimensions'])
                 require(pixel_area(r)>0)
+            if 'tubule' in r:
+                from tubule_review import validate_metadata
+                validate_metadata(r,c)
             refs[r['id']] = snapshot(c, r)
     def check_ref(v):
         ref = refs[v['region_id']]
@@ -261,6 +273,12 @@ def validate(d):
             if r.get('engine')=='mask-agreement/1':
                 from mask_compare import validate_links
                 validate_links(r,history)
+            if 'gallery' in details:
+                from cell_gallery import validate_revision
+                validate_revision(r,history)
+            if r.get('engine')=='compartments/1':
+                from compartments import validate_links
+                validate_links(r,history)
         else:
             require(details['method']==r['method'] and list(details['rect'])==r['rect'])
             require(details['source_signature_digest']==r['signature'])
@@ -276,6 +294,10 @@ def validate(d):
                 from methods import validate_model_result
                 validate_model_result(r)
         history[r['id']] = r
+    for card in d['slides']:
+        if 'layers' in card:
+            from layer_stack import validate_layers
+            validate_layers(card,history)
     if 'metadata_fields' in d or any('metadata' in card for card in d['slides']):
         from metadata import validate as validate_metadata
         validate_metadata(d)

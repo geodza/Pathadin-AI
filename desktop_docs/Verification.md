@@ -1,6 +1,16 @@
-# Pathadin Research 0.4 · Verification notes
+# Pathadin Research 0.5 · Verification notes
 
-## TestisAI Pyramid 9
+## Desktop 0.5
+
+On Windows x64, the desktop suite passed 190 tests and six separate interface checks with the local GPU, iSyntax and V9 fixtures enabled. Tests exercised the eight interface languages, rejected invalid references, checked overlap accounting and reopened saved workspaces. The iSyntax gallery check used the public OpenPhi example described below.
+
+In an isolated CPU walkthrough, the V9 cell positions, classes and scores matched the original reference CSV for all 155 retained detections. The walkthrough confirmed a point and excluded another in a temporary review, saved two layers and a bookmark, measured four provisional inner regions and reopened the original and revised results. These edits exercised the controls and carry no research interpretation.
+
+At the exploratory map threshold of 0.50, the outer map produced one connected area with six holes and the inner map produced four fragments. All touched the field boundary. This field cannot establish the count of whole tubules or the accuracy of the outlines. No slide or private screenshot is distributed with the software.
+
+The CUDA walkthrough reproduced all five class counts. Relative to the reference CSV, its largest position difference was below 0.001 full-resolution pixel and its largest score difference was below 0.000001. A separate 0.4 test workspace containing V9 and iSyntax results opened in 0.5. Adding two overlapping test rectangles assigned 119 points exclusively, 25 to the overlap and 11 to neither rectangle. Saving to a new file left the previous workspace byte-for-byte unchanged.
+
+## TestisAI Pyramid 9 in 0.4
 
 The original private model was identified by its 44,991,049-byte ONNX file, SHA-256 `258fd14ce4722b9e3b2a6242ab81a36c0c2bfa1a27da96b20c4f2c46e5563eb5` and complete recipe. The desktop walkthrough loaded the original reference field with its known 0.16 µm/px calibration. CPU and CUDA each reported 263 initial candidates and 155 detections retained at 0.36. The class totals in [catalogue order](Ready-models.md) were 23, 35, 49, 31 and 17. CPU preview and expanded analysis agreed on coordinates. These are reproducibility checks on one field. They do not measure clinical accuracy.
 

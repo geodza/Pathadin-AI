@@ -1,10 +1,10 @@
-# Pathadin Workspace 0.4 offline setup
+# Pathadin Workspace 0.5 offline setup
 
 The optional unsigned Windows x64 installer places the native desktop preview in
-`%LOCALAPPDATA%\Programs\Pathadin Workspace 0.4` for the current Windows account.
+`%LOCALAPPDATA%\Programs\Pathadin Workspace 0.5` for the current Windows account.
 It requires no administrator privileges or network connection. It does not open
 the application or migrate any files. Setup uses a new identity and directory
-so both the 0.3 preview and Pathadin AI 5.2.1 can stay installed.
+so both the 0.4 preview and Pathadin AI 5.2.1 can stay installed.
 
 The installer offers English, Russian, German, French, Spanish and Italian.
 The desktop application also offers Estonian and Georgian. The Start menu
@@ -15,7 +15,7 @@ same-name shortcuts are preserved. If a link is unavailable, open
 Setup refuses an existing installation folder, including silent installations.
 For a reinstall, close the application, keep backups of your workspaces,
 slides and models, and use Windows Settings to uninstall **Pathadin Workspace
-0.4** first. If other files remain there, preserve them separately or use
+0.5** first. If other files remain there, preserve them separately or use
 the portable ZIP. Store your work outside the installation directory.
 
 ## Rebuild
@@ -41,7 +41,7 @@ paths for ISCC.exe, the extracted folder and an empty output folder.
 & $compiler --no-ide-signtools "--define=Stage=$stage" "--output-dir=$destination" .\Workspace.iss
 ```
 
-The output file is `Pathadin-Research-0.4-Setup-x64.exe`. The uninstaller
+The output file is `Pathadin-Research-0.5-Setup-x64.exe`. The uninstaller
 is stored under `.setup` alongside the shipped files.
 
 ## Isolated verification

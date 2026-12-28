@@ -130,10 +130,14 @@ class SlideCanvas(QWidget):
         self._overview = self._frame = None
         self._overlay = None
         self.overlay_strength = 1.
+        self.layer_keys = frozenset()
+        self._layers = ()
+        self._layer_cache = {}
         self._regions, self._active, self._points = [], None, []
         self._point_colors = None
         self._center = QPointF()
         self._map = QRectF()
+        self.label_anchors = {}
 
     def set_slide(self, slide):
         self._timer.stop()
@@ -141,6 +145,10 @@ class SlideCanvas(QWidget):
         self._pool.clear()
         self._pool.waitForDone()
         self._slide = slide
+        self.label_anchors.clear()
+        self.layer_keys = frozenset()
+        self._layers = ()
+        self._layer_cache.clear()
         self._overview = self._frame = None
         self._overlay = None
         self._regions, self._active, self._points = [], None, []
@@ -155,9 +163,10 @@ class SlideCanvas(QWidget):
         self._cursor()
         self.update()
 
-    def set_regions(self, regions, selected_id=None):
+    def set_regions(self, regions, selected_id=None, *, anchors=None):
         self._regions = list(regions)
         self._active = selected_id
+        self.label_anchors = dict(anchors or {})
         self.update()
 
     def set_points(self, list_of_xy):
@@ -411,11 +420,14 @@ class SlideCanvas(QWidget):
             p.drawPath(path)
             p.setPen(QPen(ink, 2 if active else 1.4))
             p.drawPath(path)
-            if area.width() < 36 and not active:
+            anchor = self.label_anchors.get(region["id"])
+            if not region["name"] or (area.width() < 36 and not active and anchor is None):
                 continue
             text = p.fontMetrics().elidedText(region["name"], Qt.ElideRight, 175)
             width = p.fontMetrics().horizontalAdvance(text) + 18
             label = QRectF(area.x() - 1, area.top() - 24 if area.top() > 25 else area.top(), width, 24)
+            if anchor is not None:
+                label.moveCenter((QPointF(*anchor)-self._center)*self._zoom+self._midpoint())
             p.setPen(Qt.NoPen)
             p.setBrush(ink)
             p.drawRoundedRect(label, 4, 4)
@@ -429,16 +441,18 @@ class SlideCanvas(QWidget):
             p.drawRect(box)
 
     def _draw_points(self, p):
-        if self._zoom < .08 or not self._points:
+        self._render_points(p, self._points, self._point_colors)
+
+    def _render_points(self, p, points, colors=None, tint=None):
+        if self._zoom < .08 or not points:
             return
         p.setBrush(Qt.NoBrush)
         visible = self._visible()
         radius = min(6., max(2.2, 8 * self._zoom))
         groups = {}
-        colors = self._point_colors
-        for i, (x, y) in enumerate(self._points):
+        for i, (x, y) in enumerate(points):
             if visible.contains(x, y):
-                group = colors[i] if colors else None
+                group = tint or (colors[i] if colors else None)
                 groups.setdefault(group, []).append((QPointF(x, y) - self._center) * self._zoom + self._midpoint())
         p.setPen(QPen(QColor(255, 255, 255, 192), 3))
         for pts in groups.values():
@@ -513,6 +527,12 @@ class SlideCanvas(QWidget):
                 self._draw_image(p, self._overview, QRectF(0, 0, *self._slide.dimensions))
             if self._frame:
                 self._draw_image(p, self._frame, self._box)
+                for layer in self._layers:
+                    p.save()
+                    try:
+                        layer.paint(self, p)
+                    finally:
+                        p.restore()
             if self._overlay is not None and self._frame:
                 p.save()
                 p.setOpacity(self.overlay_strength)

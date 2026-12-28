@@ -1,10 +1,17 @@
-# Pathadin Research 0.4 · Kiirjuhend
+# Pathadin Research 0.5 · Kiirjuhend
 
 Windowsi kaasaskantava versiooni kasutamiseks paki ZIP-fail täielikult lahti ja käivita **Pathadin Workspace.exe**. Kaustad `app` ja `runtime` peavad jääma programmi kõrvale. Keele valimiseks vajuta ülaribal maakera ikooni ja vali **Eesti**.
 
 ## TestisAI Pyramid 9
 
 Ava **Mudelid → Valmismudelid → TestisAI Pyramid 9** ja vajuta **Vali mudel**. Ava H&E preparaat ning kontrolli mõlema telje tegelikku kalibreeringut. Mudeli sisendi skaala 0,16 µm/piksel rakendub automaatselt. Liigu soovitud piirkonda, vajuta **Vali keskväli** ja käivita analüüs valitud piirkonnal. Tulemused kuvatakse viie rakuklassi kaupa lävendiga 0,36. Ainult mitteäriliseks uurimistööks. Kontrolli märgiseid käsitsi.
+
+## Rakkude kontroll ja loendamine
+
+1. Ava tulemus ja vajuta **Ctrl+Shift+E**. Rakugalerii näitab esmalt väiksema skooriga leide. Kinnita valitud rakud, muuda klassi või jäta need välja. Salvesta uus tulemus.
+2. Vali algne V9 tulemus ühe terve ristkülikukujulise vaatevälja kohta (204,8 × 204,8 µm). Vajuta **Ctrl+Shift+T**. Kontrolli pakutud piirjooni. Kokkusulanud torukesed piiritle käsitsi. Vaatevälja serva ulatuvad osad on eraldi märgitud.
+3. Vali soovitud rakutulemus ja vajuta **Ctrl+Shift+B**. Vali struktuurid ning ekspordi tabelid rakkude ja struktuuride kaupa. Kattuvatele aladele jäävad rakud loetakse eraldi. Muude kudede puhul kasuta oma ristkülikuid või hulknurki.
+4. **Ctrl+Shift+L** avab kihtide halduri. **Ctrl+D** lisab järjehoidja. **Ctrl+K** otsib käske, preparaate, piirkondi, tulemusi ja järjehoidjaid. Salvesta vanema versiooni tööruum uue nimega.
 
 ## Esimene analüüs
 

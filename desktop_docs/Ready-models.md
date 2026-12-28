@@ -1,4 +1,4 @@
-# TestisAI Pyramid 9 in Pathadin Workspace 0.4
+# TestisAI Pyramid 9 in Pathadin Workspace 0.5
 
 **Models → Ready models** opens the local catalogue. Use **My models** to manage imported or trained models. The private Windows build includes the original Pyramid 9 + V2 detector for H&E testis tissue. It runs offline on CPU. The workstation launcher also offers CUDA when supported.
 
@@ -14,7 +14,9 @@
 
 ## How the count is obtained
 
-The original network receives 1280 × 1280 RGB pixels at 0.16 µm/px. Pathadin decodes the first ONNX output as detections. Tubule features are used within the network. The desktop does not present them as a separate validated tubule mask.
+The original network receives 1280 × 1280 RGB pixels at 0.16 µm/px. Pathadin decodes the first ONNX output as detections. For one complete rectangular field you can request the second output in [Tubule outlines](Tubules.md). These experimental maps require manual review. Adjacent structures can merge.
+
+Use the [cell gallery](Cell-gallery.md) to review detected points in score order. Return to the original V9 result to propose outlines. After saving the regions, open the desired version of the point result and choose [Cells by structure](Compartments.md) for a measurement. Compare the original and corrected versions in [Layer manager](Layers.md).
 
 The V9 profile retains detections with a score of at least **0.36** in the five primary classes. The original model uses seven output labels. The two auxiliary labels are excluded from the reported count. Region boundaries, exclusions and duplicate suppression apply before counting. **Details → detection_filter** records the number of candidates, the threshold, the number below threshold and the excluded auxiliary counts. Older results without this filter keep their original values.
 
