@@ -1,4 +1,4 @@
-# Pathadin Research 0.5 · Kiirjuhend
+# Pathadin Research 0.5.1 · Kiirjuhend
 
 Windowsi kaasaskantava versiooni kasutamiseks paki ZIP-fail täielikult lahti ja käivita **Pathadin Workspace.exe**. Kaustad `app` ja `runtime` peavad jääma programmi kõrvale. Keele valimiseks vajuta ülaribal maakera ikooni ja vali **Eesti**.
 
@@ -21,6 +21,12 @@ Ava **Mudelid → Valmismudelid → TestisAI Pyramid 9** ja vajuta **Vali mudel*
 4. Vali **Mudelid → Õpe → Õpeta maskide abil**. Märgi õppimiseks sobivad maskid. Kasuta kõigil väljadel sama esiplaani määratlust. Hoia kontrolliks eraldi juhtumid. Mudel õpib värvi ja kohaliku ümbruse põhjal.
 5. Kasuta mudelit teisel ristkülikukujulisel väljal. Suurema ala jaoks vali **Analüüs → Kohalikud mudelid**. Kiirvaade toetab kuni 16 paani, analüüs kuni 4096 paani iga klassifitseerimis- või segmenteerimismudeli kohta ühel väljal.
 6. Ava ülaribal nelja ruuduga menüü. **Maskide võrdlus** näitab kahe tulemuse erinevusi samas piirkonnas. **Morfoloogia** võimaldab valida objekti, kuvada selle mõõte ja otsida sarnase kujuga objekte teistelt väljadelt.
+
+## Objektide loendamine suurel alal
+
+Vali analüüsis automaatne segmenteerimine või värvilävi. Kalibreeritud pildi puhul on vähim pindala vaikimisi 20 µm². Vali oma uuringule sobiv väärtus ja kontrolli eelvaates sellele vastavat pikslite arvu. Kui kalibreering puudub, määra pindala algpildi pikslites. Loendamisel kasutatakse algset eraldusvõimet ja paanide piiril olevad objektid ühendatakse.
+
+Kui varasema tulemuse juures on hoiatus pildi vähendamise kohta, ava sama ala, vali pindalaühik ja korda analüüsi. Kontrolli ka nullist suuremaid tulemusi. Morfomeetrias kasutatav salvestatud mask võib olla väiksema eraldusvõimega. [Loendamise juhend](Object-counting.md) · [QuPathi kontuuride import](QuPath-import.md)
 
 ## Töö salvestamine
 

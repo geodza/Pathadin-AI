@@ -63,7 +63,7 @@ def _review(card, region, review):
     pitch = [n / m for n, m in zip(rect[2:], layer.size)]
     alpha = np.asarray(layer.getchannel("A"))
     foreground = alpha == 125  # mask-review/1 stores a translucent foreground.
-    valid = np.asarray(_mask(region, layer.size)) == 255
+    valid = np.asarray(_mask(region, layer.size, centres=d.get("region_sampling") == "pixel-centres")) == 255
     count, total = int(foreground.sum()), int(valid.sum())
     if (not total or np.any((alpha != 0) & (~foreground | ~valid))
             or d.get("mask_size") != list(layer.size)

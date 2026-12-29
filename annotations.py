@@ -1,13 +1,13 @@
 """Edit, validate and exchange unscaled full-slide contours with QuPath."""
 import json
-import math
 import re
 from copy import deepcopy
+from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, QPointF
 from PySide6.QtGui import QPen, QColor, QPolygonF
 from PySide6.QtWidgets import (QColorDialog, QComboBox, QDialog, QFileDialog, QHBoxLayout,
-                               QLineEdit, QMessageBox, QScrollArea)
+                               QLineEdit, QPlainTextEdit, QScrollArea, QVBoxLayout)
 
 import workspace as ws
 from appearance import box, button, label, rule
@@ -38,11 +38,37 @@ Save as revision|Salvesta uus versioon|Сохранить версию|ვერ
 Import|Impordi|Импорт|იმპორტი|Importieren|Importer|Importar|Importa
 Click or trace the outline, then close it.|Joonista piirjoon ja sulge see.|Обведите контур и замкните его.|შემოხაზეთ კონტური და დახურეთ.|Umriss zeichnen und schließen.|Tracez puis fermez le contour.|Trace y cierre el contorno.|Traccia e chiudi il contorno.
 Outline a hole inside the region.|Märgi piirkonna sisse auk.|Обведите исключение внутри области.|მოხაზეთ შიდა გამორიცხული არე.|Aussparung innerhalb der Fläche zeichnen.|Tracez une exclusion à l’intérieur.|Trace un hueco dentro del área.|Traccia un foro nella regione.
-Import into this slide using full-resolution pixels?|Importida selle preparaadi algpikslites?|Импортировать на этот слайд в исходных пикселях?|შევიტანოთ ამ სლაიდზე სრული გარჩევადობით?|Mit Originalpixeln in diesen Objektträger importieren?|Importer sur cette lame en pixels natifs ?|¿Importar a esta lámina en píxeles originales?|Importare nel vetrino in pixel originali?
+Ready to import|Impordiks valmis|Готово к импорту|იმპორტისთვის მზადაა|Importbereit|Prêts à importer|Listos para importar|Pronti per l’importazione
+Skipped|Vahele jäetud|Пропущено|გამოტოვებულია|Übersprungen|Ignorés|Omitidos|Ignorati
+Feature|Objekt|Объект|ობიექტი|Objekt|Objet|Objeto|Oggetto
+Part|Osa|Часть|ნაწილი|Teil|Partie|Parte|Parte
+Coordinates are rounded to whole pixels at full resolution.|Koordinaadid ümardatakse algse eraldusvõime juures täispiksliteni.|Координаты округляются до целых пикселей исходного разрешения.|სრული გარჩევადობის კოორდინატები მრგვალდება მთელ პიქსელებამდე.|Koordinaten werden bei voller Auflösung auf ganze Pixel gerundet.|Les coordonnées sont arrondies au pixel entier à pleine résolution.|Las coordenadas se redondean a píxeles enteros a resolución completa.|Le coordinate sono arrotondate a pixel interi alla risoluzione originale.
+Only Polygon and MultiPolygon are supported.|Toetatud on ainult Polygon ja MultiPolygon.|Поддерживаются только Polygon и MultiPolygon.|მხარდაჭერილია მხოლოდ Polygon და MultiPolygon.|Nur Polygon und MultiPolygon werden unterstützt.|Seuls Polygon et MultiPolygon sont pris en charge.|Solo se admiten Polygon y MultiPolygon.|Sono supportati solo Polygon e MultiPolygon.
+Invalid coordinate or point outside the slide.|Vigane koordinaat või punkt väljaspool preparaati.|Неверные координаты или точка за пределами слайда.|კოორდინატი არასწორია ან წერტილი სლაიდის გარეთაა.|Ungültige Koordinate oder Punkt außerhalb des Objektträgers.|Coordonnée non valide ou point hors de la lame.|Coordenada no válida o punto fuera de la lámina.|Coordinata non valida o punto fuori dal vetrino.
+After rounding to whole pixels|Pärast täispiksliteni ümardamist|После округления до целых пикселей|მთელ პიქსელებამდე დამრგვალების შემდეგ|Nach Rundung auf ganze Pixel|Après arrondi au pixel entier|Al redondear a píxeles enteros|Dopo l’arrotondamento a pixel interi
+Edges cross, touch or double back.|Servad lõikuvad, puutuvad kokku või kattuvad.|Рёбра пересекаются, касаются или накладываются друг на друга.|გვერდები იკვეთება, ერთმანეთს ეხება ან ერთმანეთს ფარავს.|Kanten kreuzen, berühren oder überlagern sich.|Des segments se croisent, se touchent ou se chevauchent.|Los bordes se cruzan, se tocan o se superponen.|I bordi si incrociano, si toccano o si sovrappongono.
+Fewer than three distinct vertices.|Vähem kui kolm erinevat tippu.|Меньше трёх различных вершин.|სამზე ნაკლები განსხვავებული წვერო.|Weniger als drei verschiedene Eckpunkte.|Moins de trois sommets distincts.|Menos de tres vértices distintos.|Meno di tre vertici distinti.
+Hole outside the outline or inside another hole.|Auk on piirjoonest väljas või teise augu sees.|Отверстие вне контура или внутри другого отверстия.|ხვრელი კონტურის გარეთ ან სხვა ხვრელის შიგნითაა.|Aussparung außerhalb der Kontur oder in einer anderen Aussparung.|Exclusion hors du contour ou dans une autre exclusion.|Hueco fuera del contorno o dentro de otro hueco.|Foro esterno al contorno o interno a un altro foro.
+Polygon exceeds 8192 vertices or 128 holes.|Hulknurgal on üle 8192 tipu või 128 augu.|В полигоне больше 8192 вершин или 128 отверстий.|მრავალკუთხედს აქვს 8192-ზე მეტი წვერო ან 128-ზე მეტი ხვრელი.|Polygon hat mehr als 8192 Eckpunkte oder 128 Aussparungen.|Le polygone dépasse 8192 sommets ou 128 exclusions.|El polígono supera los 8192 vértices o 128 huecos.|Il poligono supera 8192 vertici o 128 fori.
+GeoJSON limits exceeded (16 MiB, 5000 items, 100000 vertices).|GeoJSON-i piirangud on ületatud (16 MiB, 5000 objekti, 100000 tippu).|Превышены ограничения GeoJSON (16 МиБ, 5000 объектов, 100000 вершин).|გადაჭარბებულია GeoJSON-ის ლიმიტი (16 MiB, 5000 ობიექტი, 100000 წვერო).|GeoJSON-Grenzen überschritten (16 MiB, 5000 Objekte, 100000 Eckpunkte).|Limites GeoJSON dépassées (16 Mio, 5000 objets, 100000 sommets).|Se excedieron los límites de GeoJSON (16 MiB, 5000 objetos, 100000 vértices).|Limiti GeoJSON superati (16 MiB, 5000 oggetti, 100000 vertici).
+Invalid GeoJSON file.|Vigane GeoJSON-fail.|Неверный файл GeoJSON.|არასწორი GeoJSON ფაილი.|Ungültige GeoJSON-Datei.|Fichier GeoJSON non valide.|Archivo GeoJSON no válido.|File GeoJSON non valido.
 Invalid contour|Vigane kontuur|Неверный контур|არასწორი კონტური|Ungültige Kontur|Contour non valide|Contorno no válido|Contorno non valido
 """
 DEFAULT = '#09685b'
 INVALID = 'Invalid contour'
+INVALID_FILE = 'Invalid GeoJSON file.'
+IMPORT_LIMIT = 'GeoJSON limits exceeded (16 MiB, 5000 items, 100000 vertices).'
+INTERSECTION = 'Edges cross, touch or double back.'
+COLLAPSED = 'Fewer than three distinct vertices.'
+MISPLACED_HOLE = 'Hole outside the outline or inside another hole.'
+
+
+class _RingError(ValueError):
+    """Keep the editor's existing error key while exposing the import diagnosis."""
+    def __init__(self, reason, rounded=False):
+        super().__init__(INVALID)
+        self.reason = reason
+        self.rounded = rounded
 
 
 def rings_of(region):
@@ -72,23 +98,36 @@ def validate_geometry(region, dimensions):
     if not isinstance(holes, list) or len(holes)>128:
         raise ValueError(INVALID)
     rings = [region.get('polygon'), *holes]
-    edges = []
-    for index, ring in enumerate(rings):
-        if not isinstance(ring, list) or len(ring)<3 or len(ring)+len(edges)>8192:
+    count = 0
+    for ring in rings:
+        if not isinstance(ring, list) or len(ring)+count>8192:
             raise ValueError(INVALID)
+        if len(ring)<3:
+            raise _RingError(COLLAPSED)
+        count += len(ring)
         for p in ring:
             if not isinstance(p, list) or len(p)!=2 or any(
                 type(v) is not int or not 0<=v<=d for v,d in zip(p,dimensions)):
                 raise ValueError(INVALID)
-        if len(set(map(tuple, ring)))!=len(ring):
-            raise ValueError(INVALID)
+    if bbox(rings[0])!=region['rect']:
+        raise ValueError(INVALID)
+    _check_topology(rings)
+
+
+def _check_topology(rings):
+    """Check all rings together, before or after rounding to the workspace grid."""
+    edges = []
+    for index, ring in enumerate(rings):
+        distinct = len(set(map(tuple,ring)))
+        if distinct<3:
+            raise _RingError(COLLAPSED)
+        if distinct!=len(ring):
+            raise _RingError(INTERSECTION)
         for i,b in enumerate(ring):
             a,c = ring[i-1],ring[(i+1)%len(ring)]
             if cross(a,b,c)==0 and (b[0]-a[0])*(c[0]-b[0])+(b[1]-a[1])*(c[1]-b[1])<=0:
-                raise ValueError(INVALID)
+                raise _RingError(INTERSECTION)
             edges.append((min(a[0],b[0]),max(a[0],b[0]),min(a[1],b[1]),max(a[1],b[1]),index,a,b))
-    if bbox(rings[0])!=region['rect']:
-        raise ValueError(INVALID)
     # Reject crossings and touching edges, both within and between rings.
     active = []
     for e in sorted(edges):
@@ -98,19 +137,21 @@ def validate_geometry(region, dimensions):
             if hi<ymin or lo>ymax or (i==j and (a in (c,d) or b in (c,d))):
                 continue
             if cross(a,b,c)*cross(a,b,d)<=0 and cross(c,d,a)*cross(c,d,b)<=0:
-                raise ValueError(INVALID)
+                raise _RingError(INTERSECTION)
         active.append(e)
+    holes = rings[1:]
+    outer = dict(rect=bbox(rings[0]),polygon=rings[0])
     for hole in holes:
-        if not contains(dict(rect=region['rect'],polygon=rings[0]),*hole[0]):
-            raise ValueError(INVALID)
+        if not contains(outer,*hole[0]):
+            raise _RingError(MISPLACED_HOLE)
         for other in holes:
             if hole is not other and contains(dict(rect=bbox(other),polygon=other),*hole[0]):
-                raise ValueError(INVALID)
+                raise _RingError(MISPLACED_HOLE)
 
 
 def geometry(rings, dimensions):
     if not rings or len(rings[0])<3:
-        raise ValueError(INVALID)
+        raise _RingError(COLLAPSED)
     value = dict(rect=bbox(rings[0]), polygon=rings[0], holes=rings[1:])
     validate_geometry(value, dimensions)
     return value
@@ -132,65 +173,200 @@ def geojson(card):
     return ws.encode(dict(type='FeatureCollection',features=features))
 
 
-def read_geojson(data, card):
-    if len(data)>16*1024*1024:
+@dataclass(frozen=True)
+class ImportIssue:
+    """One skipped feature or MultiPolygon part. Indices start at one."""
+    feature: int
+    part: int | None
+    name: str
+    reason: str
+    rounded: bool = False
+
+
+def _open_ring(points):
+    ring = []
+    for p in points:
+        if not ring or p != ring[-1]:
+            ring.append(p)
+    if len(ring)>1 and ring[-1]==ring[0]:
+        ring.pop()
+    return ring
+
+
+def _import_polygon(rings, dims):
+    if not isinstance(rings,list) or not rings:
         raise ValueError(INVALID)
-    root = json.loads(data)
+    source, contours = [], []
+    vertices = 0
+    for ring in rings:
+        if not isinstance(ring,list):
+            raise ValueError(INVALID)
+        for p in ring:
+            # The bounds check also excludes infinities and NaNs before rounding.
+            if not isinstance(p,list) or len(p)!=2 or not all(
+                    type(v) in (float,int) and 0<=v<=d for v,d in zip(p,dims)):
+                raise ValueError('Invalid coordinate or point outside the slide.')
+        points = _open_ring(ring)
+        vertices += len(points)
+        if vertices>8192 or len(rings)>129:
+            raise ValueError('Polygon exceeds 8192 vertices or 128 holes.')
+        source.append(points)
+        contours.append(_open_ring([round(x),round(y)] for x,y in points))
+    # Never let rounding conceal an invalid outline or exclusion. A failed
+    # exclusion rejects its entire polygon, including any other holes.
+    fractional = source != contours
+    if fractional:
+        _check_topology(source)
+    try:
+        return geometry(contours,dims)
+    except _RingError as exc:
+        raise _RingError(exc.reason,rounded=fractional) from exc
+
+
+def _import_style(props):
+    cls = props.get('classification') or {}
+    if isinstance(cls,str):
+        cls = dict(name=cls)
+    if not isinstance(cls,dict):
+        raise ValueError(INVALID)
+    label_name = str(cls.get('name') or '')[:120]
+    name = str(props.get('name') or props.get('region_name') or label_name)
+    if re.search(r'[\0\ud800-\udfff]',name+label_name):
+        raise ValueError(INVALID)
+    color = props.get('color',cls.get('color',cls.get('colorRGB',DEFAULT)))
+    if isinstance(color,int):
+        color = '#%06x' % (color & 0xFFFFFF)
+    elif isinstance(color,list) and len(color)>=3 and all(type(n) is int and 0<=n<=255 for n in color[:3]):
+        color = '#%02x%02x%02x' % tuple(color[:3])
+    if not isinstance(color,str) or not re.fullmatch(r'#[a-fA-F0-9]{6}',color):
+        color = DEFAULT
+    return name[:100], label_name, color
+
+
+def read_geojson(data, card, *, issues=None):
+    """Prepare regions without modifying the slide.
+
+    By default any invalid item raises ValueError. Pass issues=[] to collect
+    ImportIssue records and return the valid subset (possibly empty). File
+    limits, malformed documents and slide mismatches always abort the import.
+    """
+    if len(data)>16*1024*1024:
+        raise ValueError(IMPORT_LIMIT)
+    try:
+        root = json.loads(data)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(INVALID_FILE) from exc
     if isinstance(root, list):
         features = root
-    elif root.get('type')=='FeatureCollection':
-        features = root['features']
-    else:
+    elif isinstance(root,dict) and root.get('type')=='FeatureCollection':
+        features = root.get('features')
+    elif isinstance(root,dict):
         features = [root]
+    else:
+        raise ValueError(INVALID_FILE)
+    if not isinstance(features,list) or not features:
+        raise ValueError(INVALID_FILE)
+
     dims = card['info']['dimensions']
-    out, total = [], 0
-    for feature in features:
+    out, skipped = [], []
+    total = 0
+    for number, feature in enumerate(features,1):
+        if len(out)+len(skipped)>=5000:
+            raise ValueError(IMPORT_LIMIT)
+        if not isinstance(feature,dict):
+            skipped.append(ImportIssue(number,None,'',INVALID))
+            continue
         props = feature.get('properties') or {}
+        if not isinstance(props,dict):
+            skipped.append(ImportIssue(number,None,'',INVALID))
+            continue
         source = props.get('pathadin') or props
+        if not isinstance(source,dict):
+            raise ValueError(INVALID_FILE)
         if source.get('signature') not in (None,card['stamp']) or source.get(
                 'coordinate_frame') not in (None,card['info']['coordinate_frame']) or source.get(
                 'dimensions') not in (None,dims):
             raise ValueError('The slide has changed. Open the original file.')
-        cls = props.get('classification') or {}
-        if isinstance(cls,str):
-            cls = dict(name=cls)
-        label_name = str(cls.get('name') or '')[:120]
-        color = props.get('color',cls.get('color',cls.get('colorRGB',DEFAULT)))
-        if isinstance(color,int):
-            color = '#%06x' % (color & 0xFFFFFF)
-        elif isinstance(color,list) and len(color)>=3 and all(type(n) is int and 0<=n<=255 for n in color[:3]):
-            color = '#%02x%02x%02x' % tuple(color[:3])
-        if not isinstance(color,str) or not re.fullmatch(r'#[a-fA-F0-9]{6}',color):
-            color = DEFAULT
-        g = feature.get('geometry') or feature
-        if g['type'] not in ('Polygon','MultiPolygon'):
-            raise ValueError('Only Polygon and MultiPolygon are supported.')
-        groups = [g['coordinates']] if g['type']=='Polygon' else g['coordinates']
-        for rings in groups:
-            contours = []
-            for ring in rings:
-                pts = []
-                for p in ring:
-                    if (len(p)!=2 or not all(type(v) in (float,int) and math.isfinite(v)
-                                             and 0<=v<=d for v,d in zip(p,dims))):
-                        raise ValueError(INVALID)
-                    xy = list(map(round,p))
-                    if not pts or xy!=pts[-1]:
-                        pts.append(xy)
-                if pts and pts[-1]==pts[0]:
-                    pts.pop()
-                total += len(pts)
-                if total>100000 or len(out)>=5000:
-                    raise ValueError(INVALID)
-                contours.append(pts)
-            name = str(props.get('name') or props.get('region_name') or label_name or f'ROI {len(out)+1}')
-            if '\0' in name+label_name:
-                raise ValueError(INVALID)
-            out.append(dict(id=ws.uid(),name=name[:100],color=color,label=label_name,
-                            **geometry(contours,dims)))
-    if not out:
-        raise ValueError(INVALID)
+        try:
+            name, label_name, color = _import_style(props)
+        except ValueError as exc:
+            skipped.append(ImportIssue(number,None,'',str(exc)))
+            continue
+        g = feature.get('geometry',feature)
+        if not isinstance(g,dict) or g.get('type') not in ('Polygon','MultiPolygon'):
+            skipped.append(ImportIssue(number,None,name,'Only Polygon and MultiPolygon are supported.'))
+            continue
+        multi = g['type']=='MultiPolygon'
+        groups = g.get('coordinates') if multi else [g.get('coordinates')]
+        if not isinstance(groups,list) or not groups:
+            skipped.append(ImportIssue(number,None,name,INVALID))
+            continue
+        if len(out)+len(skipped)+len(groups)>5000:
+            raise ValueError(IMPORT_LIMIT)
+        for part, rings in enumerate(groups,1):
+            # Charge skipped contours too, excluding a repeated closing point.
+            if isinstance(rings,list):
+                total += sum(len(r) - int(len(r)>1 and r[0]==r[-1])
+                             for r in rings if isinstance(r,list))
+            if total>100000:
+                raise ValueError(IMPORT_LIMIT)
+            try:
+                shape = _import_polygon(rings,dims)
+            except _RingError as exc:
+                skipped.append(ImportIssue(number,part if multi else None,name,exc.reason,exc.rounded))
+                continue
+            except ValueError as exc:
+                skipped.append(ImportIssue(number,part if multi else None,name,str(exc)))
+                continue
+            out.append(dict(id=ws.uid(),name=name or f'ROI {len(out)+1}',
+                            color=color,label=label_name,**shape))
+    if issues is not None:
+        issues.extend(skipped)
+    elif skipped:
+        raise ValueError(skipped[0].reason)
     return out
+
+
+def confirm_import(editor, count, issues):
+    t = editor.t
+    dialog = QDialog(editor)
+    dialog.setWindowTitle('QuPath · GeoJSON')
+    col = QVBoxLayout(dialog)
+    col.setContentsMargins(18,16,18,16)
+    col.setSpacing(12)
+    col.addWidget(label(f"{t('Ready to import')}  {count}     ·     {t('Skipped')}  {len(issues)}",
+                        'title',True))
+    col.addWidget(label(t('Coordinates are rounded to whole pixels at full resolution.'),'body',True))
+    if issues:
+        lines = []
+        for item in issues:
+            parts = [f"{t('Feature')} {item.feature}"]
+            if item.part is not None:
+                parts.append(f"{t('Part')} {item.part}")
+            if item.name:
+                parts.append(' '.join(item.name.split()))
+            if item.rounded:
+                parts.append(t('After rounding to whole pixels'))
+            lines.append('  ·  '.join([*parts,t(item.reason)]))
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setPlainText('\n'.join(lines))
+        col.addWidget(details)
+    buttons = QHBoxLayout()
+    buttons.addStretch()
+    cancel = button(t('Cancel' if count else 'Close'),fn=dialog.reject,role='outline')
+    cancel.setDefault(True)
+    buttons.addWidget(cancel)
+    if count:
+        buttons.addWidget(button(t('Import'),fn=dialog.accept,role='main'))
+    col.addLayout(buttons)
+    dialog.ensurePolished()
+    width = min(660,editor.screen().availableGeometry().width()-55)
+    dialog.resize(width,max(330 if issues else 140,col.totalHeightForWidth(width)))
+    try:
+        return dialog.exec()==QDialog.Accepted and bool(count)
+    finally:
+        dialog.deleteLater()
 
 
 class Tracer(SlideCanvas):
@@ -442,11 +618,10 @@ class Editor(QDialog):
         try:
             path=local_path(path)
             if path.stat().st_size>16*1024*1024:
-                raise ValueError(INVALID)
-            regions=read_geojson(path.read_bytes(),self.card)
-            if QMessageBox.question(self,'QuPath · GeoJSON',str(len(regions))+'  ·  '+self.t(
-                'Import into this slide using full-resolution pixels?'),QMessageBox.Yes|QMessageBox.Cancel,
-                QMessageBox.Cancel)!=QMessageBox.Yes:
+                raise ValueError(IMPORT_LIMIT)
+            issues=[]
+            regions=read_geojson(path.read_bytes(),self.card,issues=issues)
+            if not confirm_import(self,len(regions),issues):
                 return
             ws.check_source(self.card)
             self.card['regions'].extend(regions)

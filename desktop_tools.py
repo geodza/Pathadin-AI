@@ -342,9 +342,13 @@ class Workbench:
             field_button(self,p)
 
     def result_tools(self,p):
+        from analysis_engine import sampling_label
         result=self.result
         d=result['details']
-        if d.get('downsampled'):
+        sampling=sampling_label(result,self.t)
+        if sampling:
+            p.addWidget(label(sampling,'signal',True))
+        if d.get('downsampled') and d.get('sampled_size'):
             p.addWidget(label(self.t('Sample size')+'  ·  '+' × '.join(map(str,d['sampled_size']))+' px','tag',True))
         if d.get('quality_grid'):
             p.addWidget(label(self.t('Overview screening. Verify at native zoom.'),'muted',True))
@@ -466,7 +470,7 @@ class Workbench:
                 line('   ·   '.join(filter(None,[result['case'],result['slide_name'],result['time']])))
                 d=result['details']
                 line(d.get('protocol',{}).get('name') or d.get('manifest',{}).get('name') or result['method'],21,'#116a5a',True)
-                from analysis_engine import frame,decode_layer
+                from analysis_engine import frame,decode_layer,legacy_sampled,sampling_label
                 from PIL import ImageDraw
                 ws.check_source(self.card)
                 img,mask=frame(self.slide,result,940)
@@ -489,6 +493,8 @@ class Workbench:
                 p.drawImage(0,y,image)
                 y+=image.height()+16
                 tr=translator(self) if v9 else self.t
+                sampling=sampling_label(result,self.t)
+                if sampling:line(sampling,16,bold=True)
                 for k,v in result['metrics'].items():line(f"{tr(k)}    {v}")
                 if v9:
                     info=d['detection_filter']
@@ -497,7 +503,8 @@ class Workbench:
                         line(f"{name}    {count}",16,color,True)
                 if d.get('notes'):line(d['notes'])
                 line('XYWH   '+'  '.join(map(str,result['rect']))+' px   ·   '+self.scale_text(),15)
-                if d.get('sampled_size'):line(self.t('Sample size')+'  '+str(d['sampled_size'])+' px',15)
+                if d.get('sampled_size') and (not sampling or legacy_sampled(result)):
+                    line(self.t('Sample size')+'  '+str(d['sampled_size'])+' px',15)
                 if d.get('note'):line(d['note'],15)
                 if d.get('manifest'):line('Model   '+d['manifest']['id'],15)
                 line('ID   '+result['id']+'   ·   '+result['engine'],14)

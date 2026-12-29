@@ -1,4 +1,4 @@
-# Pathadin Research 0.5 · Local models
+# Pathadin Research 0.5.1 · Local models
 
 Open [Models → Ready models](Ready-models.md) to select a preconfigured detector. Use **My models** to inspect your own imports and training results.
 

@@ -8,6 +8,8 @@ from PIL import Image,ImageDraw
 import workspace as ws
 
 VERSION='pathadin-analysis/1'
+OBJECT_VERSION='pathadin-analysis/2'
+OBJECT_MODES=('segment','threshold')
 MODES={'threshold':'Colour threshold','segment':'Automatic segmentation','quality':'Slide quality',
        'spatial':'Spatial analysis','manual':'Manual points','stain':'Nuclear DAB staining',
        'model':'Local models','geometry':'Geometry'}
@@ -23,24 +25,65 @@ OUTPUTS={'overlay':'Overlay','heatmap':'Heatmap','table':'Table','report':'Repor
 MAX_POINTS=50000
 
 
-def defaults(mode='segment'):
-    return dict(format=VERSION,name=PRESETS[mode],target='Objects',mode=mode,scope='selection',label='',
+def defaults(mode='segment', *, calibrated=False):
+    p=dict(format=VERSION,name=PRESETS[mode],target='Objects',mode=mode,scope='selection',label='',
                 channel='dark',threshold=128,min_size=20,classes=[],measure=list(MEASURES),output='heatmap' if mode in ('quality','spatial') else 'overlay',
                 models=[],source='',reference='',radius=50.,edge=1536,study='')
+    if mode in OBJECT_MODES:
+        p.update(format=OBJECT_VERSION,min_size_unit='um2' if calibrated else 'px2',edge=1024)
+    return p
+
+
+def legacy_sampled(result):
+    d=result.get('details',{})
+    if result.get('method')!='analysis' or d.get('protocol',{}).get('mode') not in OBJECT_MODES:
+        return False
+    size=d.get('sampled_size')
+    return bool(d.get('downsampled') or
+                (isinstance(size,(tuple,list)) and result.get('rect') and list(size)!=list(result['rect'][2:])))
+
+
+def area_label(p,t=str):
+    if p.get('format')!=OBJECT_VERSION:
+        return f"{t('Min. size (sample px)')}   {p['min_size']}"
+    unit='µm²' if p['min_size_unit']=='um2' else 'px²'
+    return f"{t('Minimum area')}   {p['min_size']} {unit}"
+
+
+def sampling_label(result,t=str):
+    if legacy_sampled(result):
+        return t('Recheck count. Sampling may have removed small objects. Run again at full resolution.')
+    d=result.get('details',{})
+    if result.get('engine')=='native/3' and d.get('protocol',{}).get('mode') in OBJECT_MODES:
+        p=d['protocol']
+        text=t('Full resolution')+'   ·   '+area_label(p,t)
+        if p.get('min_size_unit')=='um2' and 'min_area_px' in d:
+            text+=f"   (≥ {d['min_area_px']} px²)"
+        return text
+    return ''
 
 
 def validate_protocol(p):
     def check(ok):
         if not ok:
             raise ValueError('Invalid analysis protocol.')
-    check(isinstance(p,dict) and set(p)==set(defaults()) and p['format']==VERSION)
+    check(isinstance(p,dict) and p.get('format') in (VERSION,OBJECT_VERSION))
+    current=p['format']==OBJECT_VERSION
+    check(set(p)==set(defaults('segment' if current else 'quality')))
+    if current:
+        check(p['mode'] in OBJECT_MODES and p['min_size_unit'] in ('px2','um2'))
     for k in ('name','target','label','source','reference','study'):
         check(isinstance(p[k],str) and len(p[k])<=200 and '\x00' not in p[k])
     check(p['name'].strip() and p['target'].strip())
     for k,options in [('mode',MODES),('scope',SCOPES),('channel',CHANNELS),('output',OUTPUTS)]:
         check(isinstance(p[k],str) and p[k] in options)
-    for k,low,high in [('threshold',0,255),('min_size',1,10000000),('edge',128,3072)]:
+    for k,low,high in [('threshold',0,255),('edge',128,3072)]:
         check(type(p[k]) is int and low<=p[k]<=high)
+    if p.get('min_size_unit')=='um2':
+        check(type(p['min_size']) in (int,float) and .001<=p['min_size']<=10000000)
+        check(round(p['min_size'],3)==p['min_size'])
+    else:
+        check(type(p['min_size']) is int and 1<=p['min_size']<=10000000)
     check(type(p['radius']) in (int,float) and .001<=p['radius']<=1000000)
     check(isinstance(p['measure'],list) and 1<=len(p['measure'])<=len(MEASURES) and all(v in MEASURES for v in p['measure']))
     check(isinstance(p['models'],list) and len(p['models'])<=16)
@@ -81,18 +124,28 @@ def regions(doc,card,region,p):
             or (scope=='slide' and card and c is card)]
 
 
+def point_source(entry):
+    """Keep a genuine empty detection layer selectable after a rerun."""
+    info=entry['details']
+    if entry['method']=='analysis':
+        mode=info.get('protocol',{}).get('mode')
+        if mode in ('spatial','manual'):
+            return False
+        if mode in OBJECT_MODES:
+            return True
+    return bool(entry['points']) or (entry['method']=='observation' and
+        entry.get('engine')!='reference-label/1' and info.get('value')=='0')
+
+
 def _source(doc,r,name,manual=False):
     for entry in reversed(doc['results']):
         if r['id']!=entry['region_id'] or entry['method'] in ('geometry',): continue
         if manual and entry['method']!='observation':continue
         info=entry['details']
-        if entry['method']=='analysis' and info.get('protocol',{}).get('mode') in ('spatial','manual'):
-            continue
+        if not point_source(entry):continue
         key=info.get('feature') or info.get('manifest',{}).get('name') or info.get('protocol',{}).get('name') or entry['method']
         if name and name!=key:continue
-        if entry['points'] or (entry['method']=='observation' and entry.get('engine')!='reference-label/1'
-                               and info.get('value')=='0'):
-            return dict(id=entry['id'],name=key,points=entry['points'])
+        return dict(id=entry['id'],name=key,points=entry['points'])
     raise ValueError('Missing point layer for '+r['name']+'  '+name)
 
 
@@ -108,6 +161,8 @@ def prepare(doc,card,region,p):
         raise ValueError('Split this run into batches of up to 512 fields and models.')
     tasks=[]
     for c,r in pairs:
+        if p['mode'] in OBJECT_MODES:
+            object_plan(c,r,p)
         small={k:v for k,v in c.items() if k!='regions'}
         for key in models:
             task=dict(card=small,region=r,model=key)
@@ -122,8 +177,41 @@ def prepare(doc,card,region,p):
     return deepcopy(tasks)
 
 
-def _mask(r,size):
+LEGACY_SCALE='This protocol uses sampled pixels. Choose a minimum area in µm² or original px² before running a larger field.'
+NEED_MPP='Minimum area in µm² requires calibration on both axes.'
+LOW_RESOLUTION='The minimum area spans fewer than 3 pixels across. Check calibration or use a higher-resolution image.'
+TOO_LARGE='Full-resolution analysis exceeds 4096 tiles. Select a smaller region.'
+
+
+def object_plan(card,r,p):
+    """Preflight before any slide reads. Do not reinterpret a historical size limit."""
+    w,h=r['rect'][2:]
+    if p['format']==VERSION:
+        if max(w,h)>p['edge']:
+            raise ValueError(LEGACY_SCALE)
+        return p['min_size'],p['edge'],1
+    edge=min(p['edge'],1024)
+    tiles=((w+edge-1)//edge)*((h+edge-1)//edge)
+    if tiles>4096:
+        raise ValueError(TOO_LARGE)
+    minimum=p['min_size']
+    if p['min_size_unit']=='um2':
+        from decimal import Decimal
+        x,y=card['info']['mpp']
+        if not all(type(v) in (float,int) and math.isfinite(v) and v>0 for v in (x,y)):
+            raise ValueError(NEED_MPP)
+        # A sampling guard, not a biological cutoff. Use the coarser axis.
+        if math.sqrt(4*minimum/math.pi)<3*max(x,y):
+            raise ValueError(LOW_RESOLUTION)
+        minimum=math.ceil(Decimal(str(minimum))/(Decimal(str(x))*Decimal(str(y))))
+    return minimum,edge,tiles
+
+
+def _mask(r,size,*,centres=False):
     from PIL import ImageDraw
+    if centres and r.get('polygon'):
+        from object_count import _inside
+        return Image.fromarray(_inside(r,r['rect'],size)).convert('L')
     im=Image.new('L',size,0 if r.get('polygon') else 255)
     if r.get('polygon'):
         draw=ImageDraw.Draw(im)
@@ -212,6 +300,11 @@ def _qc(rgb,valid):
 
 
 def _objects(rgb,valid,r,p):
+    # Kept for reproducibility of version 1 protocols on unscaled fields only.
+    if tuple(valid.shape[::-1])!=tuple(r['rect'][2:]):
+        raise ValueError(LEGACY_SCALE)
+    if p.get('min_size_unit')=='um2':
+        raise ValueError(NEED_MPP)
     import numpy as np
     from scipy import ndimage as ndi
     from skimage.filters import threshold_otsu
@@ -324,7 +417,7 @@ def _spatial(points,ref,r,card,p):
                 from scipy.ndimage import distance_transform_edt
                 ratio=1024/max(w,h)
                 nx,ny=max(1,round(w*ratio)),max(1,round(h*ratio))
-                m=np.asarray(_mask(r,(nx,ny)),bool)
+                m=np.asarray(_mask(r,(nx,ny),centres=p['format']==OBJECT_VERSION),bool)
                 d=distance_transform_edt(np.pad(m,1),sampling=(h*scale[1]/ny,w*scale[0]/nx))[1:-1,1:-1]
                 index=((a-[x,y])*ratio).astype(int)
                 edge=d[index[:,1].clip(0,ny-1),index[:,0].clip(0,nx-1)]
@@ -342,7 +435,7 @@ def _spatial(points,ref,r,card,p):
         if p['output']=='heatmap':
             heat=_grid_color(grid/grid.max(),grid>0).resize((384,384),Image.Resampling.NEAREST)
             from PIL import ImageChops
-            heat.putalpha(ImageChops.multiply(heat.getchannel('A'),_mask(r,heat.size)))
+            heat.putalpha(ImageChops.multiply(heat.getchannel('A'),_mask(r,heat.size,centres=p['format']==OBJECT_VERSION)))
             details['mask_png']=png_layer(heat)
     return metrics,details
 
@@ -352,6 +445,8 @@ def execute(task,p,cancelled=lambda:False,progress=lambda i,n:None):
     if task.get('error'):raise ValueError(task['error'])
     c,r=task['card'],task['region']
     mode=p['mode']
+    plan=object_plan(c,r,p) if mode in OBJECT_MODES else None
+    if cancelled():raise InterruptedError()
     if mode in ('model','stain','geometry'):
         model=None
         if mode=='model':
@@ -387,19 +482,24 @@ def execute(task,p,cancelled=lambda:False,progress=lambda i,n:None):
         import numpy as np
         slide=ws.open_registered(c)
         try:
-            img,mask=frame(slide,r,p['edge'])
+            if p['format']==OBJECT_VERSION:
+                from object_count import run
+                points,extra,share,mean=run(slide,r,p,plan,cancelled,progress)
+            else:
+                img,mask=frame(slide,r,p['edge'])
+                rgb=np.asarray(img,dtype=np.float32)
+                valid=np.asarray(mask,dtype=bool)
+                info['sampled_size']=list(img.size)
+                info['downsampled']=list(img.size)!=r['rect'][2:]
+                if mode=='quality':
+                    metrics,extra=_qc(rgb,valid)
+                else:
+                    points,extra,share,mean=_objects(rgb,valid,r,p)
         finally:
             ws.release(slide)
-        rgb=np.asarray(img,dtype=np.float32)
-        valid=np.asarray(mask,dtype=bool)
-        info['sampled_size']=list(img.size)
-        info['downsampled']=list(img.size)!=r['rect'][2:]
-        if mode=='quality':
-            metrics,extra=_qc(rgb,valid)
-            info.update(extra)
-        else:
-            points,extra,share,mean=_objects(rgb,valid,r,p)
-            info.update(extra)
+        info.update(extra)
+        if mode in OBJECT_MODES:
+            if cancelled():raise InterruptedError()
             metrics,spatial=_spatial(points,None,r,c,p)
             if p['output']=='heatmap':info['object_mask_png']=info['mask_png']
             info.update(spatial)
@@ -410,5 +510,6 @@ def execute(task,p,cancelled=lambda:False,progress=lambda i,n:None):
     if p['output']=='table':info.pop('mask_png',None)
     if not metrics:raise ValueError('Select a measurement available for this method.')
     ws.check_source(c)
-    return dict(id=ws.uid(),time=ws.now(),method='analysis',engine='native/2',metrics=metrics,points=points,
+    engine='native/3' if p['format']==OBJECT_VERSION else 'native/2'
+    return dict(id=ws.uid(),time=ws.now(),method='analysis',engine=engine,metrics=metrics,points=points,
                 details=info,**ws.snapshot(c,r))

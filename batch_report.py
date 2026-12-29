@@ -2,6 +2,7 @@
 from PySide6.QtCore import QBuffer,QIODevice,Qt,QMarginsF
 from PySide6.QtGui import QPdfWriter,QColor,QPageSize,QPainter,QFont
 from PySide6.QtWidgets import QApplication,QFileDialog
+import analysis_engine as ae
 from offline import local_path
 
 
@@ -52,11 +53,11 @@ def render_report(state,results,t=str):
         else:
             line(f"{t('Target')}    {p['target']}    ·    {p['mode']}    ·    {p['scope']}",19,True)
         line(f"{t('Reported results')}    {len(selected)} / {planned}    ·    {t('Errors')}    {len(state['errors'])}")
-        if p['mode'] in ('quality','segment','threshold'):
+        if p['mode']=='quality':
             line(t('Overview screening. Verify at native zoom.'),16)
-        if p['mode'] in ('segment','threshold'):
-            line(f"{p['channel']}    ·    {t('Threshold')}    "+(str(p['threshold']) if p['mode']=='threshold' else 'Otsu')+
-                 f"    ·    {t('Min. size (sample px)')}    {p['min_size']}",16)
+        if p['mode'] in ae.OBJECT_MODES:
+            line(f"{p['channel']}    ·    {t('Threshold')}    "+(str(p['threshold']) if p['mode']=='threshold' else 'Otsu'),16)
+            if not selected:line(ae.area_label(p,t),16)
         for item in selected:
             if y>doc.height()-175:new_page()
             y+=13
@@ -64,11 +65,20 @@ def render_report(state,results,t=str):
             y+=12
             line('   /   '.join(filter(None,[item['case'],item['slide_name'],item['region_name']])),19,True)
             info=item['details']
+            protocol=info.get('protocol',{})
             if info.get('workflow'):
-                line(f"{info['workflow']['step']}    ·    {info['protocol']['name']}",16,True)
+                line(f"{info['workflow']['step']}    ·    {protocol['name']}",16,True)
+                if protocol['mode']=='quality':
+                    line(t('Overview screening. Verify at native zoom.'),16)
             line('XYWH   '+'  '.join(map(str,item['rect']))+' px    ·    '+item['id'],14)
             if info.get('manifest'):line(info['manifest']['name']+'    ·    '+info['manifest']['id'],15)
-            if info.get('sampled_size'):line(t('Sample size')+'  '+' × '.join(map(str,info['sampled_size']))+' px',14)
+            sampling=ae.sampling_label(item,t)
+            if sampling:line(sampling,16,True)
+            if not sampling or ae.legacy_sampled(item):
+                if protocol.get('mode') in ae.OBJECT_MODES:
+                    line(ae.area_label(protocol,t),16)
+                if info.get('sampled_size'):
+                    line(t('Sample size')+'  '+' × '.join(map(str,info['sampled_size']))+' px',14)
             for k,v in item['metrics'].items():line(t(k)+'     '+str(v),16)
         for err in state['errors']:
             line('   /   '.join([err['slide'],err['region']]),16,True)

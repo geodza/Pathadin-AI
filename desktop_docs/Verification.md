@@ -1,4 +1,10 @@
-# Pathadin Research 0.5 · Verification notes
+# Pathadin Research 0.5.1 · Verification notes
+
+## Desktop 0.5.1
+
+On Windows x64, 219 desktop tests and six separate interface checks passed with the large count, GPU, iSyntax and V9 fixtures enabled. The original application passed 308 Python tests and eight JavaScript checks. To include the 144-megapixel regression test in a local run, set the environment variable PATHADIN_TEST_LARGE_COUNTS to 1 before running python check_desktop.py.
+
+At 0.25 µm per pixel, a reference grid of 7.5 µm disks spaced 50 µm apart gave 1,600, 2,025, 2,500 and 3,600 objects for fields of side 2, 2.25, 2.5 and 3 mm respectively. Density stayed at 400 objects/mm². Tests also cover polygon exclusions, tile seams, threshold selection, calibration checks, the CSV metadata preview, partial QuPath imports and Crofton perimeter estimates. These software tests do not establish clinical accuracy.
 
 ## Desktop 0.5
 

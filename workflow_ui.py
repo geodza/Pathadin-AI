@@ -60,7 +60,7 @@ class Designer(QDialog):
             if p['mode']=='model' and len(p['models'])!=1:continue
             add(p['name'],p)
         for mode in ('quality','segment','threshold','spatial','geometry','stain'):
-            add(t(ae.MODES[mode]),ae.defaults(mode))
+            add(t(ae.MODES[mode]),ae.defaults(mode,calibrated=bool(win.card and all(win.card['info']['mpp']))))
         try:
             from model_store import list_models
             for m in list_models():
@@ -157,8 +157,19 @@ class Designer(QDialog):
         for c,r in rows[:120]:
             self.fields.addItem('    ·    '.join(filter(None,[c['case'],c['name'],r['name']])))
         n=len(rows)*len(self.steps)
-        self.summary.setText(f"{self.t('Run preview')}     ·     {len(rows)} {self.t('Regions')}     ·     {n} / 512")
-        self.start.setEnabled(bool(self.name.text().strip() and len(self.steps)>=2 and 0<n<=512))
+        text=f"{self.t('Run preview')}     ·     {len(rows)} {self.t('Regions')}     ·     {n} / 512"
+        ready=bool(self.name.text().strip() and len(self.steps)>=2 and 0<n<=512)
+        if ready:
+            try:
+                for p in self.steps:
+                    if p['mode'] in ae.OBJECT_MODES:
+                        for c,r in rows:
+                            ae.object_plan(c,r,p)
+            except ValueError as exc:
+                text=p['name']+'   ·   '+self.t(str(exc))
+                ready=False
+        self.summary.setText(text)
+        self.start.setEnabled(ready)
 
     def inputs(self,*_):
         active=self.presets.currentItem().data(Qt.UserRole)['mode']=='spatial'

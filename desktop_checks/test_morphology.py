@@ -15,6 +15,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 from PIL import Image
+from skimage.measure import perimeter_crofton
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase, QFont
 from PySide6.QtTest import QTest
@@ -47,15 +48,45 @@ def field(record):
 
 
 class Descriptors(unittest.TestCase):
+    def test_crofton_shapes(self):
+        radius=80
+        y,x=np.ogrid[-82:83,-82:83]
+        circle=x*x+y*y<=radius**2
+        square=np.maximum(abs(x),abs(y))<=radius
+        diamond=abs(x)+abs(y)<=radius
+        objects=[]
+        for mask in (circle,square,diamond):
+            obj,=field(fixture(mask,rect=(0,0,165,165),mpp=(1,1)))
+            self.assertAlmostEqual(obj.perimeter,perimeter_crofton(mask,directions=4))
+            self.assertAlmostEqual(obj.circularity,4*math.pi*obj.area/obj.perimeter**2)
+            objects.append(obj)
+        disk,straight,rotated=objects
+        self.assertAlmostEqual(disk.circularity,1,delta=.02)
+        self.assertAlmostEqual(straight.circularity,rotated.circularity,delta=.01)
+        self.assertGreater(disk.circularity,max(straight.circularity,rotated.circularity))
+
+    def test_crofton_rectangular_pixels(self):
+        # A physical circle sampled on a grid with twice as many columns as rows.
+        y,x=np.ogrid[-42:43,-82:83]
+        mask=x*x+(2*y)**2<=80**2
+        obj,=field(fixture(mask,rect=(0,0,330,170),mpp=(.25,.5)))
+        transposed,=field(fixture(mask.T,rect=(0,0,170,330),mpp=(.5,.25)))
+        self.assertAlmostEqual(obj.perimeter,2*math.pi*40,delta=2)
+        self.assertAlmostEqual(obj.circularity,1,delta=.02)
+        self.assertAlmostEqual(obj.perimeter,transposed.perimeter)
+        self.assertAlmostEqual(obj.circularity,transposed.circularity)
+
     def test_anisotropy(self):
         o,=field(fixture())
         self.assertEqual((o.x,o.y),(18,32))
         self.assertEqual(o.rect,(14,29,8,6))
         self.assertEqual(o.pixels,8)
         self.assertEqual(o.area,6)
-        self.assertEqual(o.perimeter,10)
+        # 2 horizontal, 4 vertical and 5 runs per diagonal on a 0.5 × 1.5 grid.
+        expected=3*math.atan(3)+2*math.atan(1/3)+10*.75/math.hypot(.5,1.5)*math.pi/4
+        self.assertAlmostEqual(o.perimeter,expected)
         self.assertEqual(o.extent,1)
-        self.assertAlmostEqual(o.circularity,4*math.pi*6/100)
+        self.assertAlmostEqual(o.circularity,4*math.pi*6/expected**2)
         self.assertAlmostEqual(o.major,4*3/math.sqrt(12))
         self.assertAlmostEqual(o.minor,4*2/math.sqrt(12))
         self.assertAlmostEqual(o.eccentricity,math.sqrt(5/9))
@@ -64,21 +95,27 @@ class Descriptors(unittest.TestCase):
 
     def test_single_grid_cell(self):
         o,=field(fixture([[1]],rect=[0,0,1,1],mpp=[None,None]))
-        self.assertEqual((o.source.unit,o.area,o.perimeter,o.edge),('px',1,4,True))
+        self.assertEqual((o.source.unit,o.area,o.edge),('px',1,True))
+        self.assertAlmostEqual(o.perimeter,perimeter_crofton(np.ones((1,1))))
         self.assertEqual(o.eccentricity,0)
-        self.assertAlmostEqual(o.circularity,math.pi/4)
+        self.assertAlmostEqual(o.circularity,4*math.pi/o.perimeter**2)
         self.assertAlmostEqual(o.major,4/math.sqrt(12))
         o,=field(fixture(mpp=(None,.25)))
-        self.assertEqual((o.source.unit,o.area,o.perimeter),('px',48,28))
+        self.assertEqual((o.source.unit,o.area),('px',48))
+        expected=6*math.atan(3/2)+8*math.atan(2/3)+10*6/math.hypot(2,3)*math.pi/4
+        self.assertAlmostEqual(o.perimeter,expected)
 
     def test_components_and_holes(self):
         data=np.eye(5)
         objects=field(fixture(data,rect=(0,0,5,5),mpp=(1,1)))
         self.assertEqual(len(objects),5)
         self.assertEqual([o.edge for o in objects],[True,False,False,False,True])
+        for obj in objects:
+            self.assertAlmostEqual(obj.perimeter,perimeter_crofton(np.ones((1,1))))
         data=np.zeros((5,5)); data[1:4,1:4]=1; data[2,2]=0
         ring,=field(fixture(data,rect=(0,0,5,5),mpp=(1,1)))
-        self.assertEqual((ring.area,ring.perimeter,ring.extent),(8,16,8/9))
+        self.assertEqual((ring.area,ring.extent),(8,8/9))
+        self.assertAlmostEqual(ring.perimeter,perimeter_crofton(data))
         self.assertEqual(field(fixture(np.zeros((3,3)))),[])
 
     def test_polygon_mask_and_limit(self):
@@ -86,7 +123,9 @@ class Descriptors(unittest.TestCase):
         r['polygon']=[[0,0],[10,0],[10,10],[0,10]]
         r['holes']=[[[4,4],[5,4],[5,5],[4,5]]]
         o,=field(r)
-        self.assertEqual((o.area,o.perimeter,o.edge),(96,48,True))
+        self.assertEqual((o.area,o.edge),(96,True))
+        mask=np.ones((10,10)); mask[4:6,4:6]=0
+        self.assertAlmostEqual(o.perimeter,perimeter_crofton(mask))
         with self.assertRaises(ValueError):
             m.measure(m.choices([fixture(np.eye(3))])[0],limit=2)
 
@@ -146,6 +185,9 @@ class Descriptors(unittest.TestCase):
         item,=list(csv.DictReader(io.StringIO(data.decode('utf-8-sig'))))
         self.assertEqual(item['slide_name'],"'  =formula")
         self.assertEqual(item['area_unit'],'µm²')
+        self.assertEqual(item['perimeter_method'],'crofton_4')
+        self.assertAlmostEqual(float(item['grid_perimeter']),row.perimeter)
+        self.assertAlmostEqual(float(item['circularity']),row.circularity)
         self.assertEqual(item['query_result'],q.source.record['id'])
         self.assertEqual(item['distance'],'0.33')
         self.assertEqual(item['bbox_x_px'],'14.0')

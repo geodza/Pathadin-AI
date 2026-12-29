@@ -138,8 +138,8 @@ def assemble(root, bundle, interpreter):
     binary.chmod(0o755)
     info = dict(CFBundleExecutable=LAUNCHER, CFBundleName=APP, CFBundleDisplayName=APP,
                 CFBundlePackageType="APPL", CFBundleIdentifier="local.pathadin.workspace",
-                CFBundleInfoDictionaryVersion="6.0", CFBundleShortVersionString="0.5.0",
-                CFBundleVersion="5", NSHighResolutionCapable=True)
+                CFBundleInfoDictionaryVersion="6.0", CFBundleShortVersionString="0.5.1",
+                CFBundleVersion="6", NSHighResolutionCapable=True)
     with (contents / "Info.plist").open("wb") as stream:
         plistlib.dump(info, stream)
 

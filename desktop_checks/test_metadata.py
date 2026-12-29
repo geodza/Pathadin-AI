@@ -12,9 +12,9 @@ from unittest.mock import patch
 os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFontDatabase, QFont
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QPushButton, QTableView, QWidget
 import metadata as md
 from appearance import STYLE
 from languages import LANGUAGES, tr
@@ -217,22 +217,50 @@ class Native(unittest.TestCase):
         self.assertNotIn('Group',self.host.doc['slides'][0]['metadata'])
 
     def test_preview_confirmation(self):
+        def import_and_choose(action):
+            preview=[]
+            def choose():
+                dialog=self.app.activeModalWidget()
+                if dialog is None:
+                    return
+                try:
+                    model=dialog.findChild(QTableView).model()
+                    rows=[[model.index(row,col).data() for col in range(model.columnCount())]
+                          for row in range(model.rowCount())]
+                    for button in dialog.findChildren(QPushButton):
+                        if button.text().strip()==action:
+                            button.click()
+                            if not dialog.isVisible():
+                                preview.extend(rows)
+                            break
+                finally:
+                    if dialog.isVisible():
+                        dialog.reject()
+            QTimer.singleShot(0,choose)
+            self.form.read()
+            self.assertEqual(preview,[['Area 1','Days','3','24','s1']])
+
+        before=deepcopy(self.host.doc)
         with tempfile.TemporaryDirectory() as d:
             path=Path(d,'test.csv')
             path.write_bytes(b'slide_id,Days\ns1,24\n')
             with patch.object(md.QFileDialog,'getOpenFileName',return_value=(str(path),'')):
-                with patch.object(md,'preview',return_value=False):
-                    self.form.read()
+                import_and_choose('Cancel')
                 self.assertFalse(self.form.draft.dirty())
-                with patch.object(md,'preview',return_value=True):
-                    self.form.read()
+                self.assertEqual(self.host.doc,before)
+                self.assertFalse(self.form.save.isEnabled())
+                import_and_choose('Apply to table')
                 self.assertTrue(self.form.draft.dirty())
-                self.assertEqual(self.host.doc['slides'][1]['metadata']['Days'],3)
+                self.assertTrue(self.form.save.isEnabled())
+                self.assertEqual(self.form.draft.rows['s1']['Days'],24)
+                self.assertEqual(self.host.doc,before)
                 with patch.object(md.QFileDialog,'getSaveFileName',return_value=(str(path),'')):
                     self.form.filter.setText('Area 1')
                     self.form.write()
                     row,=csv.DictReader(io.StringIO(self.host.exported[1].decode('utf-8-sig')))
                     self.assertEqual((row['slide_id'],row['Days']),('s1','24'))
+                self.form.save.click()
+                self.assertEqual(self.host.doc['slides'][1]['metadata']['Days'],24)
             self.assertFalse(self.host.errors)
 
     def test_locales(self):

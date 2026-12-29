@@ -103,7 +103,7 @@ def grid_for(ref):
     if r['method']=='analysis' and d.get('object_mask_png'):
         # A spatial heatmap can include a separate binary layer. Only that layer is eligible.
         foreground=decode_layer(d['object_mask_png']).getchannel('A')
-        valid=np.asarray(_mask(r,foreground.size))>0
+        valid=np.asarray(_mask(r,foreground.size,centres=d.get('region_sampling')=='pixel-centres'))>0
         mask=(np.asarray(foreground)>0)&valid
     else:
         layer=MaskLayer(r, dict(r,id=r['region_id']))
@@ -113,6 +113,26 @@ def grid_for(ref):
         valid=np.asarray(layer.valid)>0
     labels,count=ndi.label(mask,structure=CROSS)
     return labels,count,valid
+
+
+def _crofton_perimeters(ids,n,dx,dy):
+    """Four-direction Crofton estimates for all components in physical grid units."""
+    padded=np.pad(ids,1)
+
+    def runs(previous):
+        # A run starts at each change into a label, including across diagonal
+        # contacts between different objects. Padding closes runs at the border.
+        return np.bincount(ids[ids!=previous],minlength=n+1)[1:]
+
+    horizontal=runs(padded[1:-1,:-2])
+    vertical=runs(padded[:-2,1:-1])
+    diagonal=runs(padded[:-2,:-2])+runs(padded[:-2,2:])
+    # Each run contributes two crossings, cancelling Crofton's factor of 1/2.
+    # Multiply by perpendicular line spacing and the angular interval halfway
+    # to each adjacent direction. For square pixels all four angles weigh π/4.
+    gap=dx*dy/math.hypot(dx,dy)
+    return (horizontal*dy*math.atan2(dy,dx) + vertical*dx*math.atan2(dx,dy)
+            + diagonal*gap*(math.pi/4))
 
 
 def measure(ref, limit=MAX_OBJECTS):
@@ -145,19 +165,7 @@ def measure(ref, limit=MAX_OBJECTS):
     low=np.maximum((a+b-delta)/2,0.)
     major,minor=4*np.sqrt(high),4*np.sqrt(low)
     ecc=np.sqrt(np.clip(1.-low/high,0.,1.))
-    # Every boundary between foreground and background contributes one edge.
-    # Shared sides never separate different objects under four-connectivity.
-    def edges(axis):
-        pads=[(0,0),(0,0)]
-        pads[axis]=(1,1)
-        padded=np.pad(ids,pads)
-        if axis==0:
-            left,right=padded[:-1,:],padded[1:,:]
-        else:
-            left,right=padded[:,:-1],padded[:,1:]
-        diff=left!=right
-        return np.bincount(left[diff]+right[diff],minlength=n+1)[1:]
-    perimeters=edges(0)*dx+edges(1)*dy
+    perimeters=_crofton_perimeters(ids,n,dx,dy)
     edge=np.bincount(ids[~ndi.binary_erosion(valid,structure=CROSS)],minlength=n+1)[1:]>0
     rows=[]
     for i,(ys,xs) in enumerate(ndi.find_objects(ids)):
@@ -191,7 +199,8 @@ def export_csv(rows, query=None, distances=None):
              'mask_width','mask_height','mask_pixels','mpp_x','mpp_y','centroid_x_px','centroid_y_px',
              'bbox_x_px','bbox_y_px','bbox_width_px','bbox_height_px','length_unit','area_unit',
              'area','grid_perimeter','equivalent_diameter','major_axis','minor_axis','eccentricity',
-             'extent','circularity','touches_edge','query_result','query_class_index','query_object','distance']
+             'extent','circularity','touches_edge','query_result','query_class_index','query_object','distance',
+             'perimeter_method']
     def data():
         for o in rows:
             src=o.source
@@ -201,7 +210,7 @@ def export_csv(rows, query=None, distances=None):
                    src.index,o.number,*o.grid,o.pixels,*r['info']['mpp'],o.x,o.y,*o.rect,src.unit,src.unit+'²',
                    o.area,o.perimeter,o.diameter,o.major,o.minor,o.eccentricity,o.extent,o.circularity,
                    int(o.edge),query.source.record['id'] if query else '',query.source.index if query else '',
-                   query.number if query else '', distances.get(o.key,'') if distances else '']
+                   query.number if query else '', distances.get(o.key,'') if distances else '', 'crofton_4']
     return csv_bytes(columns,data())
 
 TEXT="""
@@ -215,7 +224,7 @@ All visible|Kõik nähtavad|Все видимые|ყველა ხილუ�
 Clear|Tühjenda|Сбросить|გასუფთავება|Leeren|Effacer|Limpiar|Cancella
 Objects|Objektid|Объекты|ობიექტები|Objekte|Objets|Objetos|Oggetti
 Object|Objekt|Объект|ობიექტი|Objekt|Objet|Objeto|Oggetto
-Grid perimeter|Ruudustiku ümbermõõt|Периметр по сетке|ბადის პერიმეტრი|Rasterumfang|Périmètre sur grille|Perímetro en rejilla|Perimetro su griglia
+Crofton perimeter|Croftoni ümbermõõt|Периметр Крофтона|კროფტონის პერიმეტრი|Crofton-Umfang|Périmètre de Crofton|Perímetro de Crofton|Perimetro di Crofton
 Eq. diameter|Võrdläbimõõt|Экв. диаметр|ეკვ. დიამეტრი|Äquivalenzdurchm.|Diamètre équiv.|Diámetro equiv.|Diametro equiv.
 Major axis|Pikem telg|Большая ось|დიდი ღერძი|Hauptachse|Grand axe|Eje mayor|Asse maggiore
 Minor axis|Lühem telg|Малая ось|მცირე ღერძი|Nebenachse|Petit axe|Eje menor|Asse minore
@@ -334,7 +343,7 @@ class Worker(QThread):
             self.failure=str(exc) or type(exc).__name__
 
 
-COLUMNS=('Distance','Object','Area','Grid perimeter','Circularity','Region','Class','Slide','Unit',
+COLUMNS=('Distance','Object','Area','Crofton perimeter','Circularity','Region','Class','Slide','Unit',
          'Eq. diameter','Major axis','Minor axis','Eccentricity','Extent','Mask pixels',
          'Touches edge','X (px)','Y (px)','Source')
 
@@ -645,7 +654,7 @@ class Explorer(QDialog):
             self.current=obj
             self.status.setText(self.t(str(exc)))
         self.metrics.setText(f'#{obj.number}    ·    {t("Area")}  {obj.area:.5g} {ref.unit}²    ·    '
-                             f'{t("Grid perimeter")}  {obj.perimeter:.5g} {ref.unit}    ·    '
+                             f'{t("Crofton perimeter")}  {obj.perimeter:.5g} {ref.unit}    ·    '
                              f'{t("Circularity")}  {obj.circularity:.3f}'
                              +('    ·    '+t('Touches edge') if obj.edge else ''))
 

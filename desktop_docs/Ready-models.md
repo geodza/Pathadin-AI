@@ -1,4 +1,4 @@
-# TestisAI Pyramid 9 in Pathadin Workspace 0.5
+# TestisAI Pyramid 9 in Pathadin Workspace 0.5.1
 
 **Models → Ready models** opens the local catalogue. Use **My models** to manage imported or trained models. The private Windows build includes the original Pyramid 9 + V2 detector for H&E testis tissue. It runs offline on CPU. The workstation launcher also offers CUDA when supported.
 

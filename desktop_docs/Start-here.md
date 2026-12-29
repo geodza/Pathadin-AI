@@ -1,13 +1,13 @@
-# Open Pathadin Research 0.5
+# Open Pathadin Research 0.5.1
 
 **[English guide](README.md) · [Eesti](Start-ET.md) · [Русский](Start-RU.md)**
 
 | What you want to do | How to start |
 |---|---|
 | Try it here with optional NVIDIA acceleration | Use **Pathadin Workstation.exe** in the local release folder. Keep the unpacked application and the development environment in place. Select **Models → Device** to choose CUDA for a compatible model. CPU is the default. |
-| Run a self-contained copy on Windows x64 | Extract **Pathadin-Research-0.5-Windows-x64.zip** and open **Pathadin Workspace.exe** inside the extracted folder. This version runs on CPU. |
-| Install for one Windows account | Use **Pathadin-Research-0.5-Setup-x64.exe**. It contains the same CPU build as the portable ZIP. It creates a separate 0.5 application folder and offers an optional desktop shortcut. |
-| Inspect or extend the software | Extract **Pathadin-Research-0.5-source.zip** and begin with **DESKTOP.md**. The original project README describes the earlier application. |
+| Run a self-contained copy on Windows x64 | Extract **Pathadin-Research-0.5.1-Windows-x64.zip** and open **Pathadin Workspace.exe** inside the extracted folder. This version runs on CPU. |
+| Install for one Windows account | Use **Pathadin-Research-0.5.1-Setup-x64.exe**. It contains the same CPU build as the portable ZIP. It creates a separate 0.5.1 application folder and offers an optional desktop shortcut. |
+| Inspect or extend the software | Extract **Pathadin-Research-0.5.1-source.zip** and begin with **DESKTOP.md**. The original project README describes the earlier application. |
 
 All versions open a native desktop window and use local files. The Windows builds are unsigned research previews. The private Windows build includes [TestisAI Pyramid 9](Ready-models.md) for non-commercial research. The public source archive excludes weights. No slides are included. Choose one launch method and avoid editing the same workspace in two windows.
 

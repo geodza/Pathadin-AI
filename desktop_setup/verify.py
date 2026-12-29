@@ -8,7 +8,7 @@ import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
-TITLE = 'Pathadin Workspace 0.5'
+TITLE = 'Pathadin Workspace 0.5.1'
 
 
 def files(base, exclude_setup=False):
@@ -38,6 +38,7 @@ def verify(compiler,stage,root):
     check(not root.is_relative_to(stage) and not stage.is_relative_to(root), 'Keep the payload separate.')
     expected = files(stage)
     check(Path('Pathadin Workspace.exe') in expected, 'Expected the extracted application.')
+    check(Path('app/object_count.py') in expected, 'Missing the native object counting module.')
     home = root / 'User'
     home.mkdir()
     target = home / 'Programs' / TITLE
@@ -53,7 +54,7 @@ def verify(compiler,stage,root):
     sentinel = home / 'Pathadin AI' / 'data' / 'keep.txt'
     sentinel.parent.mkdir(parents=True)
     sentinel.write_bytes(b'old release')
-    previous = home / 'Programs' / 'Pathadin Workspace 0.4' / 'Pathadin Workspace.exe'
+    previous = home / 'Programs' / 'Pathadin Workspace 0.5' / 'Pathadin Workspace.exe'
     previous.parent.mkdir(parents=True)
     previous.write_bytes(b'previous preview')
     proc = dict(cwd=root, env=env, creationflags=subprocess.CREATE_NO_WINDOW,
@@ -64,8 +65,8 @@ def verify(compiler,stage,root):
     plan = pre.decode('utf-8-sig',errors='replace')
     for literal in ('CreateUninstallRegKey=no','OutputBaseFilename=Workspace-QA',
                     'PrivilegesRequired=lowest','DefaultDirName='+str(target),
-                    'AppVersion=0.5','VersionInfoVersion=0.5.0.0',
-                    'AppId={{90097398-16B6-4D56-B18B-B2116331DAEC}'):
+                    'AppVersion=0.5.1','VersionInfoVersion=0.5.1.0',
+                    'AppId={{D0DEF7D2-727E-4C0D-8DEA-878B82EF910D}'):
         check(literal in plan, f'Missing QA setting {literal}')
     for constant in ('[run]','[uninstallrun]','[registry]','[installdelete]','[uninstalldelete]',
                      '{localappdata}','{userdesktop}','{userprograms}','{commonprograms}','{commondesktop}'):

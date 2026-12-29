@@ -49,6 +49,7 @@ def origin(record):
         manifest = detail.get('manifest') or {}
         return str(manifest.get('name') or 'ONNX'), str(manifest.get('id') or '')
     if method == 'analysis':
+        from analysis_engine import legacy_sampled
         protocol = detail.get('protocol') or {}
         workflow=detail.get('workflow')
         name=str(protocol.get('name') or 'Analysis')
@@ -56,6 +57,9 @@ def origin(record):
         if workflow:
             name=f"{workflow['name']} · {workflow['step']} · {name}"
             source=[workflow['revision'],workflow['step'],protocol]
+        if legacy_sampled(record):
+            name += ' · Downsampled (recheck count)'
+            source = ['downsampled', source]
         revision = sha256(json.dumps(source,sort_keys=True).encode()).hexdigest()
         return name, revision
     if method == 'observation':

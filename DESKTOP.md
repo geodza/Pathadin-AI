@@ -1,6 +1,6 @@
 # Pathadin Workspace · Native preview
 
-Pathadin Workspace 0.5 builds on the 5.2.1 source at 3c246e7. Run `desktop_main.py` for the native application. The original 5.2.1 launcher and application code are unchanged. See the [desktop guide](desktop_docs/README.md) for the preview and the [feature map](desktop_docs/Feature-map.md) for remaining migration work.
+Pathadin Workspace 0.5.1 builds on the 5.2.1 source at 3c246e7. Run `desktop_main.py` for the native application. The original 5.2.1 launcher and application code are unchanged. See the [desktop guide](desktop_docs/README.md) for the preview and the [feature map](desktop_docs/Feature-map.md) for remaining migration work.
 
 In a fresh Python 3.12 environment on Windows, run these commands from the repository root. Installing dependencies requires a package source. Once installed, the desktop runs locally.
 

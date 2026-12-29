@@ -394,6 +394,10 @@ def results_csv(doc):
         return x
     for v in doc['results']:
         metrics = dict(v['metrics'])
+        if v['method']=='analysis':
+            from analysis_engine import legacy_sampled, sampling_label
+            if legacy_sampled(v):
+                metrics['Sampling warning']=sampling_label(v)
         if v['method']=='model' and v['details'].get('detection_filter',{}).get('profile')=='testisai-pyramid-9':
             from ready_models import V9_LABELS
             metrics.update({k:v['details']['counts'][k] for k in V9_LABELS})

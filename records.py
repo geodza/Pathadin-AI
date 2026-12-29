@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
 )
 
 from actions import METHODS, local_time
+import analysis_engine as ae
 from appearance import GREEN, MUTED, box, button, icon, label, pic, rule
 from workspace import size_labels
 
@@ -72,6 +73,7 @@ def build_records(win, index, plan_id=None):
         table.setIconSize(QSize(17, 17))
         table.setStyleSheet('QTableWidget::item {padding: 0 7px; border-bottom: 1px solid #edf2f1;}')
         for i, record in enumerate(items):
+            warning = ''
             if studies:
                 sizes = size_labels(record, record)
                 values = (record['slide_name'], record['case'] or '—', record['region_name'],
@@ -87,6 +89,9 @@ def build_records(win, index, plan_id=None):
                     summary = '  ·  '.join(f'{k}  {v}' for k,v in metrics.items())
                 elif method=='analysis':
                     summary = next((f'{t(k)}  {v}' for k,v in metrics.items()),'—')
+                    if ae.legacy_sampled(record):
+                        summary += '\n' + t('Recheck count')
+                        warning = ae.sampling_label(record, t)
                 elif 'Prediction' in metrics or 'Pixels' in metrics:
                     summary = metrics.get('Prediction',str(metrics.get('Pixels'))+' px')
                 else:
@@ -106,6 +111,8 @@ def build_records(win, index, plan_id=None):
                 if columns[col] == 'Time':
                     cell.setForeground(QColor(MUTED))
                 if col == len(values)-1:
+                    if warning:
+                        cell.setToolTip(warning)
                     cell.setForeground(QColor(GREEN))
                     font = cell.font()
                     font.setBold(True)

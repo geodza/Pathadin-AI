@@ -1,5 +1,5 @@
 {
-  "format": "pathadin-analysis/1",
+  "format": "pathadin-analysis/2",
   "name": "Colour measurement",
   "target": "Objects",
   "mode": "threshold",
@@ -8,6 +8,7 @@
   "channel": "dark",
   "threshold": 128,
   "min_size": 20,
+  "min_size_unit": "px2",
   "classes": [
     [
       150,
@@ -34,6 +35,6 @@
   "source": "",
   "reference": "",
   "radius": 50.0,
-  "edge": 1536,
+  "edge": 1024,
   "study": ""
 }

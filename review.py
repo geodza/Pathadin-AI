@@ -183,7 +183,7 @@ def export_bytes(layer, slide, kind):
     image=render(slide,rect,(w,h))
     if source.get('polygon'):
         from analysis_engine import _mask
-        mask=_mask(source,(w,h))
+        mask=_mask(source,(w,h),centres=source['details'].get('region_sampling')=='pixel-centres')
         image.paste((255,255,255),mask=mask.point(lambda n:255-n))
         image.putalpha(mask)
     png=io.BytesIO()

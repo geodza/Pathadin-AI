@@ -136,11 +136,15 @@ class Builder:
         self.scope.currentIndexChanged.connect(self.scope_changed)
         self.filter.currentIndexChanged.connect(self.preview)
         self.mode=None
-        self.fill(deepcopy(getattr(win,'analysis_draft',None) or ae.defaults()))
+        self.fill(deepcopy(getattr(win,'analysis_draft',None) or self.preset('segment')))
+
+    def preset(self,mode):
+        card=self.win.card
+        return ae.defaults(mode,calibrated=bool(card and all(card['info']['mpp'])))
 
     def select(self,index):
         i=self.saved.itemData(index)
-        p=self.win.doc['protocols'][i] if i is not None else ae.defaults()
+        p=self.win.doc['protocols'][i] if i is not None else self.preset('segment')
         self.fill(deepcopy(p))
 
     def switch(self,mode):
@@ -149,7 +153,7 @@ class Builder:
             old=self.values()
         except Exception:
             old=self.current
-        p=ae.defaults(mode)
+        p=self.preset(mode)
         for k in ('scope','target','label','study'):p[k]=old[k]
         self.fill(p)
 
@@ -194,15 +198,27 @@ class Builder:
         self.models={}
         if mode in ('threshold','segment'):
             self.channel=self.combo(ae.CHANNELS,p['channel'])
-            self.size=self.spin(1,10000000,p['min_size'])
-            self.form_pair(('Image channel',self.channel),('Min. size (sample px)',self.size))
-            self.edge=self.spin(128,3072,p['edge'])
             self.cut=self.spin(0,255,p['threshold'])
             self.cut.setEnabled(mode=='threshold')
             if mode=='segment':
                 self.cut.setSpecialValueText('Otsu')
                 self.cut.setValue(0)
-            self.form_pair(('Threshold',self.cut),('Sample edge (px)',self.edge))
+            self.form_pair(('Image channel',self.channel),('Threshold',self.cut))
+            units={'um2':'µm²','px2':'Original px²'}
+            if p['format']==ae.VERSION:
+                units['legacy']='Sample pixels (legacy)'
+            self.area_unit=self.combo(units,p.get('min_size_unit','legacy'))
+            self.area_unit.setObjectName('minimumAreaUnit')
+            self.size=QDoubleSpinBox()
+            self.size.setObjectName('minimumArea')
+            self.size.setMaximum(10000000)
+            self.configure_area()
+            self.size.setValue(p['min_size'])
+            self.form_pair(('Minimum area',self.size),('Area unit',self.area_unit))
+            self.size.valueChanged.connect(self.preview)
+            self.area_unit.currentIndexChanged.connect(self.configure_area)
+            self.area_unit.currentIndexChanged.connect(self.preview)
+            self.form.addWidget(label(t('Count at full resolution. Only the overlay is reduced.'),'muted',True))
             self.form.addWidget(label(t('Classification'),'section'))
             self.class_rows=deepcopy(p['classes'])
             self.rules=QLineEdit(', '.join(f'{v}={s}' for v,s in self.class_rows))
@@ -235,7 +251,7 @@ class Builder:
             for r in self.win.doc['results']:
                 if mode=='manual' and r['method']!='observation':continue
                 if r.get('engine')=='reference-label/1':continue
-                if not r['points'] and r['details'].get('value')!='0':continue
+                if not ae.point_source(r):continue
                 d=r['details']
                 name=d.get('feature') or d.get('manifest',{}).get('name') or d.get('protocol',{}).get('name') or r['method']
                 if name not in names:names.append(name)
@@ -308,14 +324,33 @@ class Builder:
         if p['scope']=='study':p['study']=self.filter.currentData() or ''
         return p
 
+    def configure_area(self,*_):
+        physical=self.area_unit.currentData()=='um2'
+        self.size.blockSignals(True)
+        self.size.setDecimals(3 if physical else 0)
+        self.size.setMinimum(.001 if physical else 1)
+        self.size.blockSignals(False)
+
+    def area_settings(self,p):
+        unit=self.area_unit.currentData()
+        value=self.size.value()
+        p['min_size']=int(value) if value.is_integer() else value
+        if unit=='legacy':
+            return
+        if p['format']==ae.VERSION:
+            p['edge']=1024
+        p.update(format=ae.OBJECT_VERSION,min_size_unit=unit)
+
     def values(self):
         p=self.basic()
         p['output']=self.output.currentData()
         if self.measure:
             p.update(measure=[k for k,v in self.measure.items() if v.isChecked()],radius=self.radius.value())
-        if self.mode in ('quality','threshold','segment'):p['edge']=self.edge.value()
-        if self.mode in ('segment','threshold'):
-            p.update(classes=deepcopy(self.class_rows),threshold=self.cut.value(),min_size=self.size.value(),channel=self.channel.currentData())
+        if self.mode=='quality':p['edge']=self.edge.value()
+        if self.mode in ae.OBJECT_MODES:
+            self.area_settings(p)
+            if self.mode=='threshold':p['threshold']=self.cut.value()
+            p.update(classes=deepcopy(self.class_rows),channel=self.channel.currentData())
         if self.mode in ('manual','spatial'):
             p.update(source=self.source.currentData(),reference=self.reference.currentData())
         return ae.validate_protocol(p)
@@ -334,16 +369,27 @@ class Builder:
             self.fields.addItem(item)
         n=len(rows)*(len(p['models']) if self.mode=='model' else 1)
         self.summary.setText(f"{len(rows)}  {win.t('Regions')}    ·    {n}  {win.t('Runs')}")
-        note={'segment':'Sampled image. Object sizes depend on resolution.',
-              'threshold':'Sampled image. Object sizes depend on resolution.',
-              'quality':'Overview screening. Verify at native zoom.',
+        note={'quality':'Overview screening. Verify at native zoom.',
               'stain':'Maximum 4 MP per field.',
               'model':'Preview limits apply per model. Missing inputs are recorded as errors.'}.get(self.mode,'Nothing is uploaded.')
         if not rows:note='Choose a region or draw a new one.'
         elif n>512:note='Split this run into batches of up to 512 fields and models.'
         elif self.mode=='model' and not n:note='Select local models'
-        self.notice.setText(self.t(note))
-        self.run.setEnabled(0<n<=512 and win.job is None)
+        enabled=0<n<=512 and win.job is None
+        text=self.t(note)
+        if self.mode in ae.OBJECT_MODES and 0<n<=512:
+            self.area_settings(p)
+            try:
+                plans=[ae.object_plan(c,r,p) for c,r in rows]
+                limits=[plan[0] for plan in plans]
+                count=str(min(limits)) if min(limits)==max(limits) else f'{min(limits)}–{max(limits)}'
+                text=(f"{self.t('Full resolution')}   ·   {self.t('Tiles')}   {sum(v[2] for v in plans)}"
+                      +f"\n{self.t('Minimum area')}   {count} px²")
+            except ValueError as exc:
+                enabled=False
+                text=self.t(str(exc))
+        self.notice.setText(text)
+        self.run.setEnabled(enabled)
 
     def start(self):
         try:

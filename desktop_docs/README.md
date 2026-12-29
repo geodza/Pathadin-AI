@@ -1,6 +1,6 @@
 # Pathadin AI · Offline research workspace
 
-**Windows x64 desktop preview 0.5**  ·  Research use only
+**Windows x64 desktop preview 0.5.1**  ·  Research use only
 
 Pathadin starts in English regardless of the system language. Use the globe in the header to change languages for the current session.
 
@@ -32,7 +32,7 @@ Extract the complete archive. Double-click **Pathadin Workspace.exe** and keep t
 | [Tools → Figure](Figures.md) | Assemble one to four fields with scale bars, captions and optional overlays. |
 | [Save and recovery](Guard.md) | Resolve conflicting edits and keep a separate copy of the workspace. |
 
-Use **Save as…** with a new name before editing an earlier preview workspace. Keep that earlier file for its original application. Use 0.5 or newer for workspaces with saved layers, bookmarks, gallery reviews, tubule outlines or structure reports.
+Use **Save as…** with a new name before editing an earlier preview workspace. Keep that earlier file for its original application. Use 0.5 or newer for workspaces with saved layers, bookmarks, gallery reviews, tubule outlines or structure reports. Full-resolution counting protocols and workflows that use them require 0.5.1 or later.
 
 ![A real iSyntax slide open in the native Windows viewer](Workspace.png)
 
@@ -67,7 +67,8 @@ A reader can start an empty workspace, go to **Studies → Open reader set**, en
 ## Measurement limits
 
 - Geometry uses level-zero coordinates. Uncalibrated images use pixels. For calibrated data, verify both spacing axes. The radius is in µm for calibrated fields or pixels otherwise. Avoid mixing scales in a batch.
-- Automatic segmentation uses Otsu thresholding and connected components on the selected image channel. A target name labels the output. It does not train a recogniser. Colour classes use increasing upper bounds on mean channel intensity. Minimum size is specified in sampled pixels. Check the recorded sample dimensions, especially on whole slides.
+- [Object counting](Object-counting.md) uses original pixels for automatic segmentation and colour thresholds. Set the minimum area in µm² or original px². A target name labels the output. Colour classes use increasing upper bounds on mean channel intensity. Recheck earlier counts marked with a sampling warning.
+- [QuPath import](QuPath-import.md) reports any polygons that fail geometry checks. Review the list before accepting the rest. [Morphology](Morphology.md) estimates perimeter and circularity on the stored mask grid.
 - The spatial grid has 12 × 12 bins. Radius groups connect points through successive links within the chosen radius. Distance to a polygon boundary is approximate. An excluded hole also forms a boundary. The heatmap shows relative counts per grid bin, without area correction.
 - **Slide quality** highlights low detail, unusual colour, dense areas, empty space and bright voids in a sampled image. Inspect flags at native resolution. No tissue is automatically discarded. These are exploratory cues, without validated artifact identification.
 - **Stain count** is a generic nuclear DAB estimate for suitable preparations. Limit each region to 4,194,304 pixels and 4,096 pixels on either axis. Review the selected compartment and individual detections.

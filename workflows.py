@@ -67,6 +67,10 @@ def prepare(doc,card,region,plan,*,retry=None):
         raise ValueError('Split this run into batches of up to 512 fields and models.')
     if len({r['id'] for _,r in pairs})!=len(pairs):
         raise ValueError('Duplicate field in workflow.')
+    for p in steps:
+        if p['mode'] in ae.OBJECT_MODES:
+            for c,r in pairs:
+                ae.object_plan(c,r,p)
     if any(p['mode']=='model' for p in steps):
         from model_store import list_models,COLOUR,DENSE
         by_key={m['id']:m for m in list_models()}

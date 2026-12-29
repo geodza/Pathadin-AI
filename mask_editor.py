@@ -57,7 +57,7 @@ class MaskLayer:
         d=source['details']
         self.image=decode_layer(d['mask_png'])
         self.size=self.image.size
-        self.valid=_mask(region,self.size)
+        self.valid=_mask(region,self.size,centres=d.get('region_sampling')=='pixel-centres')
         self.total=self.valid.histogram()[255]
         if not self.total:
             raise ValueError('No valid pixels on this mask grid.')
@@ -127,6 +127,7 @@ class MaskLayer:
                     binary_mask=True,region_id=source['region_id'],slide_id=source['slide_id'],
                     signature=source['signature'],rect=list(self.region['rect']),
                     polygon=self.region.get('polygon'),holes=self.region.get('holes',[]),
+                    region_sampling=source['details'].get('region_sampling','polygon-fill'),
                     mask_size=list(self.size),level_zero_pixels_per_mask_pixel=self.pitch,
                     coordinate_frame=source['info']['coordinate_frame'],mpp=source['info']['mpp'],
                     source_sampled_size=source['details'].get('sampled_size'),

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyModel, Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout,
-                               QLineEdit, QPlainTextEdit, QStyledItemDelegate, QTableView, QVBoxLayout)
+                               QHeaderView, QLineEdit, QPlainTextEdit, QStyledItemDelegate, QTableView, QVBoxLayout)
 from annotations import translator
 from appearance import box, button, label
 from offline import local_path
